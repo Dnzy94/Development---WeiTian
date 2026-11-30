@@ -219,6 +219,7 @@ namespace Weitian.Unity
             PrepareSpeciesFields();
             BuildTrees();
             BuildDecorForest();
+            BuildRoadTufts();
             BuildEdge();
             BuildSmoke();
             BuildGlowMask();
@@ -507,10 +508,23 @@ namespace Weitian.Unity
             GameObject ground = new GameObject("Ground");
             ground.transform.SetParent(_root, false);
             ground.AddComponent<MeshFilter>().sharedMesh = mesh;
-            Material mat = new Material(PlaceholderWorld.Base());
+            // 015：地面着色器加近景细节（Resources/WeitianGround.shader）；缺着色器时回退到 012 的 Standard 地面
+            Shader gs = Resources.Load<Shader>("WeitianGround");
+            if (gs == null) gs = Shader.Find("Weitian/Ground");
+            Material mat = gs != null && gs.isSupported ? new Material(gs) : new Material(PlaceholderWorld.Base());
             mat.mainTexture = _groundTexture;
             mat.color = Color.white;
             if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.02f);
+            if (mat.HasProperty("_DetailTex"))
+            {
+                VisualConfig.GroundDetail gd = _cfg.groundDetail;
+                mat.SetTexture("_DetailTex", DetailTexture());
+                mat.SetFloat("_DetailMeters", gd.tileMeters);
+                mat.SetFloat("_DetailStrength", gd.strength);
+                mat.SetFloat("_FadeNear", gd.fadeNear);
+                mat.SetFloat("_FadeFar", gd.fadeFar);
+                _groundDetailOn = true;
+            }
             MeshRenderer gr = ground.AddComponent<MeshRenderer>();
             gr.sharedMaterial = mat;
             gr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 012：地面只接收阴影
@@ -679,7 +693,7 @@ namespace Weitian.Unity
                         float g = _glowMask[y * pw + x] * glow * (1f - shore);
                         if (g > 0f) col = Color.Lerp(col, new Color(col.r * glowCol.r * 1.25f, col.g * glowCol.g * 1.25f, col.b * glowCol.b * 1.25f), g * 2.2f) + glowCol * g * 0.35f;
                     }
-                    col.a = 1f;
+                    col.a = 1f - shore;   // 015：alpha = 陆地系数，地面细节只加在陆地上
                     pixels[y * pw + x] = col;
                 }
             }
@@ -1813,6 +1827,106 @@ namespace Weitian.Unity
                         if (k > _dirtMask[i]) _dirtMask[i] = k;
                     }
             }
+        }
+
+
+        // ---------- 015 地面近景细节、路边草丛 ----------
+
+        private bool _groundDetailOn;
+        private int _tuftCount;
+        /// <summary>015：地面细节着色器是否在用；路边草丛棵数（测试工具报告用）。</summary>
+        public bool GroundDetailOn { get { return _groundDetailOn; } }
+        public int TuftCount { get { return _tuftCount; } }
+
+        /// <summary>
+        /// 015：可平铺的地面细节贴图（256 × 256，灰度，0.5 = 不变）：中频起伏（周期对齐的值噪声）+ 短草叶斑点（明暗各半，略倾斜）。
+        /// 由（种子，像素坐标）决定，不用外部资源。
+        /// </summary>
+        private Texture2D DetailTexture()
+        {
+            const int n = 256;
+            float[] v = new float[n * n];
+            const int period = 8;
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float fx = x * period / (float)n, fy = y * period / (float)n;
+                    int x0 = (int)fx, y0 = (int)fy;
+                    float tx = fx - x0, ty = fy - y0;
+                    tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+                    float a = Mathf.Lerp(Hash01(x0 % period, y0 % period, 301), Hash01((x0 + 1) % period, y0 % period, 301), tx);
+                    float b = Mathf.Lerp(Hash01(x0 % period, (y0 + 1) % period, 301), Hash01((x0 + 1) % period, (y0 + 1) % period, 301), tx);
+                    v[y * n + x] = 0.5f + (Mathf.Lerp(a, b, ty) - 0.5f) * 0.30f + (Hash01(x, y, 303) - 0.5f) * 0.10f;
+                }
+            for (int i = 0; i < 5200; i++)
+            {
+                int bx = (int)(Hash01(i, 1, 305) * n), by = (int)(Hash01(i, 2, 307) * n);
+                int len = 2 + (int)(Hash01(i, 3, 309) * 4f);
+                float lean = (Hash01(i, 4, 311) - 0.5f) * 0.8f;
+                float tone = Hash01(i, 5, 313) < 0.5f ? -0.22f : 0.16f;
+                for (int k = 0; k < len; k++)
+                {
+                    int px = ((bx + Mathf.RoundToInt(lean * k)) % n + n) % n, py = (by + k) % n;
+                    v[py * n + px] += tone * (1f - k / (float)(len + 1));
+                }
+            }
+            Color32[] px32 = new Color32[n * n];
+            for (int i = 0; i < n * n; i++) { byte c = (byte)Mathf.Clamp(Mathf.RoundToInt(v[i] * 255f), 0, 255); px32[i] = new Color32(c, c, c, 255); }
+            Texture2D t = new Texture2D(n, n, TextureFormat.RGBA32, true);
+            t.wrapMode = TextureWrapMode.Repeat;
+            t.filterMode = FilterMode.Trilinear;
+            t.anisoLevel = 4;
+            t.SetPixels32(px32);
+            t.Apply(true);
+            return t;
+        }
+
+        /// <summary>
+        /// 015：路边草丛：沿道路两侧（离路面中线 半宽 + 0.3–1.1 m）每隔约 1.6 m 按（种子，位置）决定放不放一丛小草（冠径 0.5–1.1 m）；
+        /// 不放在别的路面上、建筑旁、水里。只在近处显示（并入区块的近处组）。用装饰植被材质的灌木色，冬季积雪。
+        /// </summary>
+        /// <summary>015：点在某个泥土圈 / 中心空地的内圈里（草丛不长在踩实的院子里）。</summary>
+        private bool InDirtYard(float x, float z)
+        {
+            foreach (Vector4 st in _dirtStamps) { float dx = st.x - x, dz = st.y - z, r = st.z * 0.85f; if (dx * dx + dz * dz < r * r) return true; }
+            return false;
+        }
+
+        private void BuildRoadTufts()
+        {
+            Transform root = new GameObject("Decor road tufts (presentation)").transform;
+            root.SetParent(_root, false);
+            float hw = _cfg.dirtRing.roadWidth * 0.5f;
+            Dictionary<long, VisualMeshes.MergedBuilder> sets = new Dictionary<long, VisualMeshes.MergedBuilder>();
+            _tuftCount = 0;
+            for (int si = 0; si < _roadSegs.Count; si++)
+            {
+                Vector4 sg = _roadSegs[si];
+                Vector2 a = new Vector2(sg.x, sg.y), b = new Vector2(sg.z, sg.w);
+                float len = Vector2.Distance(a, b);
+                if (len < 0.01f) continue;
+                Vector2 dir = (b - a) / len, nrm = new Vector2(-dir.y, dir.x);
+                int steps = Mathf.Max(1, Mathf.RoundToInt(len / 1.6f));
+                for (int k = 0; k < steps; k++)
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        int qx = Mathf.RoundToInt((sg.x + sg.z) * 4f) + k * 7, qz = Mathf.RoundToInt((sg.y + sg.w) * 4f) + side * 13;
+                        if (Hash01(qx, qz, 321) > _cfg.groundDetail.tuftChance) continue;
+                        float along = (k + Hash01(qx, qz, 323)) / steps * len;
+                        float off = hw + 0.3f + Hash01(qx, qz, 325) * 0.8f;
+                        Vector2 q = a + dir * along + nrm * (side * off);
+                        if (NearRoad(q.x, q.y, hw + 0.2f) || NearAnyBuilding(q.x, q.y, 0.6f) || NearWater(q.x, q.y, 0.5f) || InDirtYard(q.x, q.y)) continue;
+                        float r = 0.18f + Hash01(qx, qz, 327) * 0.22f;
+                        long key = ChunkKey(q.x, q.y);
+                        VisualMeshes.MergedBuilder mb;
+                        if (!sets.TryGetValue(key, out mb)) { mb = new VisualMeshes.MergedBuilder(); sets[key] = mb; }
+                        mb.Tint = VisualMeshes.FoliageTint(PalBroadB, 0.55f + 0.45f * Hash01(qx, qz, 329), 0.9f);   // 015：用较亮的阔叶 B 色，免得像深色石块
+                        mb.AddCrown(new Vector3(q.x, -0.08f, q.y), r, 0.55f, Hash01(qx, qz, 331));
+                        _tuftCount++;
+                    }
+            }
+            foreach (KeyValuePair<long, VisualMeshes.MergedBuilder> kv in sets)
+                EmitMesh(root, "Road tufts " + kv.Key, kv.Value, _foliageMat, Chunk(kv.Key), true);
         }
 
         // ---------- 确定性哈希（只用于显示：种子 + 坐标）----------

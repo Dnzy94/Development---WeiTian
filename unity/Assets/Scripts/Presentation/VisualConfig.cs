@@ -188,6 +188,16 @@ namespace Weitian.Unity
         public Props props = new Props();
         public DirtRing dirtRing = new DirtRing();
         public Glow glow = new Glow();
+
+        /// <summary>015 地面近景细节（Provisional）：细节贴图平铺尺寸（米）、强度、淡出距离（米）；路边草丛的出现概率。</summary>
+        [Serializable]
+        public sealed class GroundDetail
+        {
+            public float tileMeters = 6f, strength = 0.5f, fadeNear = 60f, fadeFar = 160f;
+            public float tuftChance = 0.45f;
+        }
+
+        public GroundDetail groundDetail = new GroundDetail();
         /// <summary>012 不同建筑类型的屋顶色（远景区分）：仓库、作坊、田屋、林场。</summary>
         public float[] roofStorage = { 0.34f, 0.37f, 0.42f };
         public float[] roofWorkshop = { 0.47f, 0.19f, 0.13f };

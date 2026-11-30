@@ -794,5 +794,12 @@
     "fogEndBase": 1600.0,
     "shadowStrength": 0.550000011920929,
     "shadowDistance": 450.0,
-    "groundNoise": 0.07000000029802322
+    "groundNoise": 0.07000000029802322,
+    "groundDetail": {
+        "tileMeters": 6.0,
+        "strength": 0.5,
+        "fadeNear": 60.0,
+        "fadeFar": 160.0,
+        "tuftChance": 0.45
+    }
 }

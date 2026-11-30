@@ -402,7 +402,7 @@ namespace Weitian.Unity
                 o.Append("view far: height ").Append(world.FarViewHeight().ToString("0.0")).Append(" m, pitch ").Append(cam.PitchAt(world.FarViewHeight()).ToString("0.0")).Append(" deg\n");
                 o.Append("view near: height ").Append(world.NearViewHeight().ToString("0.0")).Append(" m, pitch ").Append(cam.PitchAt(world.NearViewHeight()).ToString("0.0")).Append(" deg\n");
             }
-            o.Append("props placed ").Append(world.PropCount).Append(", core trees ").Append(world.TreeCount).Append(", decorative trees ").Append(world.DecorTreeCount).Append('\n');
+            o.Append("props placed ").Append(world.PropCount).Append(", core trees ").Append(world.TreeCount).Append(", decorative trees ").Append(world.DecorTreeCount).Append(", road tufts ").Append(world.TuftCount).Append(", ground detail shader ").Append(world.GroundDetailOn).Append('\n');
             File.WriteAllText(Path.Combine(_dir, _tag + "-measure-" + res + ".txt"), o.ToString());
         }
 
