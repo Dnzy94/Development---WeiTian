@@ -19,6 +19,26 @@ namespace Weitian.Unity
 
         public float Height { get { return _height; } }
         public Vector3 Focus { get { return _focus; } }
+        /// <summary>015：当前俯角（度）。高处 53.13°（012 起不变），低处渐变到较平的角度，近景能看到墙面与门。</summary>
+        public float Pitch { get { return PitchAt(_height); } }
+
+        private float _pitchFar = 53.13f, _pitchNear = 53.13f, _pitchLow = 15f, _pitchHigh = 70f;
+
+        /// <summary>015：由显示格距决定的相机范围与俯角（WorldRenderer 的同一个换算）。</summary>
+        public void SetScale(float maxHeight, float startHeight, VisualConfig.Display d)
+        {
+            MaxHeight = Mathf.Max(MinHeight + 1f, maxHeight);
+            _pitchFar = d.pitchFar; _pitchNear = d.pitchNear; _pitchLow = d.pitchLowHeight; _pitchHigh = Mathf.Max(d.pitchLowHeight + 1f, d.pitchHighHeight);
+            _height = Mathf.Clamp(startHeight, MinHeight, MaxHeight);
+            Apply();
+        }
+
+        public float PitchAt(float height)
+        {
+            float t = Mathf.Clamp01((height - _pitchLow) / (_pitchHigh - _pitchLow));
+            t = t * t * (3f - 2f * t);
+            return Mathf.Lerp(_pitchNear, _pitchFar, t);
+        }
 
         /// <summary>设置地图范围（米）并把焦点放在 center。</summary>
         public void Configure(Vector2 min, Vector2 max, Vector3 center)
@@ -60,7 +80,8 @@ namespace Weitian.Unity
                 _focus.x = Mathf.Clamp(_focus.x, _min.x, _max.x);
                 _focus.z = Mathf.Clamp(_focus.z, _min.y, _max.y);
             }
-            transform.position = _focus + new Vector3(0f, _height, -_height * 0.75f);
+            float back = _height / Mathf.Tan(PitchAt(_height) * Mathf.Deg2Rad);   // 53.13° 时 = 0.75 × 高度（与 012 相同）
+            transform.position = _focus + new Vector3(0f, _height, -back);
             transform.LookAt(_focus);
         }
 

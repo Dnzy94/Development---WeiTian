@@ -72,8 +72,24 @@ namespace Weitian.Unity
                 Application.Quit(0);
                 yield break;
             }
-            int[] days = { 30, 120, 210, 300 };
-            string[] names = { "spring", "summer", "autumn", "winter" };
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-weitianMeasure") >= 0)
+            {
+                yield return Measure(host, world, cam, res);
+                Application.Quit(0);
+                yield break;
+            }
+            // 015：默认四季；-weitianCaptureDays 120 只截指定日期（比较显示格距时用）
+            int[] allDays = { 30, 120, 210, 300 };
+            string[] allNames = { "spring", "summer", "autumn", "winter" };
+            System.Collections.Generic.List<int> dl = new System.Collections.Generic.List<int>();
+            System.Collections.Generic.List<string> nl = new System.Collections.Generic.List<string>();
+            string daysArg = null;
+            string[] cl = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < cl.Length; i++) if (cl[i] == "-weitianCaptureDays") daysArg = cl[i + 1];
+            if (daysArg == null) { dl.AddRange(allDays); nl.AddRange(allNames); }
+            else foreach (string ds in daysArg.Split(',')) { int dd = int.Parse(ds); dl.Add(dd); int ix = Array.IndexOf(allDays, dd); nl.Add(ix >= 0 ? allNames[ix] : "d" + dd); }
+            int[] days = dl.ToArray();
+            string[] names = nl.ToArray();
             int done = 0;
             for (int s = 0; s < days.Length; s++)
             {
@@ -82,13 +98,15 @@ namespace Weitian.Unity
                 if (target > now) host.Session.StepDays(target - now);
                 for (int f = 0; f < 15; f++) yield return null;
                 Vector3 center = world.CellCenter(world.World.CenterCell);
-                string[] views = { "overview", "wide" };
-                float[] heights = { 260f, 900f };
+                // 015：截图一律用「拉远」「拉近」两个固定视角（docs/U11_SCALE_SPEC.md）
+                string[] views = { "far", "near" };
+                float[] heights = { world.FarViewHeight(), world.NearViewHeight() };
                 for (int v = 0; v < views.Length; v++)
                 {
                     if (cam != null) cam.LookAt(center, heights[v]);
                     for (int f = 0; f < 20; f++) yield return null;
                     yield return new WaitForSecondsRealtime(0.5f);
+                    if (cam != null) perf.Append(names[s]).Append(' ').Append(views[v]).Append(" camera height ").Append(cam.Height.ToString("0.0")).Append(" m, pitch ").Append(cam.Pitch.ToString("0.0")).Append(" deg, metersPerCell ").Append(world.CellSize.ToString("0.#")).Append('\n');
                     // 帧率：固定视角、暂停，5 秒
                     float t0 = Time.realtimeSinceStartup, worst = 0f;
                     int frames = 0;
@@ -121,7 +139,7 @@ namespace Weitian.Unity
             StringBuilder o = new StringBuilder();
             Vector3 center = world.CellCenter(world.World.CenterCell);
             string[] views = { "close", "overview", "wide" };
-            float[] heights = { 120f, 260f, 900f };
+            float[] heights = { world.NearViewHeight(), world.FarViewHeight(), world.MaxCameraHeight() };   // 015：拉近、拉远、最高
             string[] cases = { "all", "rt-shadows", "no-shadows", "hard-shadows", "shadow-1cascade", "shadow-res-medium", "no-decor", "no-coretrees", "no-objects", "no-edge", "no-hud", "only-ground", "floor" };
             for (int v = 0; v < views.Length; v++)
             {
@@ -237,8 +255,8 @@ namespace Weitian.Unity
         private IEnumerator Shots(WorldRenderer world, TopDownCamera cam, Vector3 center, string name, string res, StringBuilder o, RuntimeHost host)
         {
             for (int f = 0; f < 15; f++) yield return null;
-            string[] views = { "overview", "wide" };
-            float[] heights = { 260f, 900f };
+            string[] views = { "far", "wide" };
+            float[] heights = { world.FarViewHeight(), world.MaxCameraHeight() };
             Colony.Core.Storage.StoragePlayerView st = host.Session.Simulation.Player.Get<Colony.Core.Storage.StoragePlayerView>();
             for (int v = 0; v < views.Length; v++)
             {
@@ -285,7 +303,7 @@ namespace Weitian.Unity
                     else if (w.Kind == Colony.Runtime.WorldObjectKind.Storage && !storage) { storage = true; targets.Add(new KeyValuePair<string, KeyValuePair<Vector3, float>>("storage", new KeyValuePair<Vector3, float>(p, 40f))); }
                     else if (w.Kind == Colony.Runtime.WorldObjectKind.Workplace) targets.Add(new KeyValuePair<string, KeyValuePair<Vector3, float>>("work" + w.Id, new KeyValuePair<Vector3, float>(p, 40f)));
                 }
-                targets.Add(new KeyValuePair<string, KeyValuePair<Vector3, float>>("center", new KeyValuePair<Vector3, float>(world.CellCenter(world.World.CenterCell), 90f)));
+                targets.Add(new KeyValuePair<string, KeyValuePair<Vector3, float>>("center", new KeyValuePair<Vector3, float>(world.CellCenter(world.World.CenterCell), world.ScaledHeight(90f))));
                 if (d > 0) { targets.RemoveAll(t => t.Key.StartsWith("work") && t.Key != "work1" && t.Key != "work4"); }
                 foreach (KeyValuePair<string, KeyValuePair<Vector3, float>> t in targets)
                 {
@@ -310,6 +328,112 @@ namespace Weitian.Unity
             }
             o.Append("megakit: ").Append(MegaKit.DebugInfo).Append("\n");
             File.WriteAllText(Path.Combine(_dir, _tag + "-close-" + res + ".txt"), o.ToString());
+        }
+    
+        // ---------- 015 量尺寸（-weitianMeasure）----------
+
+        /// <summary>
+        /// 量出画面里的尺寸（米），写进 &lt;tag&gt;-measure-&lt;分辨率&gt;.txt：显示格距、民居包围盒、门洞高（水平射线逐高度穿门测）、屋脊高、居民身高、
+        /// 各类树的高与冠径、道路宽、中心空地直径、田块边长、细节物件尺寸、相机范围与两个固定视角。只用于测试。
+        /// </summary>
+        private IEnumerator Measure(RuntimeHost host, WorldRenderer world, TopDownCamera cam, string res)
+        {
+            StringBuilder o = new StringBuilder();
+            Vector3 center = world.CellCenter(world.World.CenterCell);
+            if (cam != null) cam.LookAt(center, world.NearViewHeight());
+            for (int f = 0; f < 10; f++) yield return null;
+            o.Append("metersPerCell (display) ").Append(world.CellSize.ToString("0.##")).Append(" m; Core cell ").Append(world.World.CellSizeM).Append(" m; display scale ").Append(world.DisplayScale.ToString("0.###")).Append('\n');
+            o.Append("map ").Append((world.World.Width * world.CellSize).ToString("0")).Append(" x ").Append((world.World.Height * world.CellSize).ToString("0")).Append(" m\n");
+            Bounds sb = world.SettlementBounds;
+            o.Append("settlement (buildings) bounds ").Append(sb.size.x.ToString("0.0")).Append(" x ").Append(sb.size.z.ToString("0.0")).Append(" m\n");
+            foreach (string label in new[] { "House (household 1)", "Storage (container 0)", WorldView.WorkplaceLabel(Colony.Core.Workforce.Job.Farming) })
+            {
+                GameObject g = GameObject.Find(label);
+                if (g == null) { o.Append(label).Append(": not found\n"); continue; }
+                Bounds b = new Bounds(g.transform.position, Vector3.zero);
+                float ridge = 0f;
+                foreach (Renderer r in g.GetComponentsInChildren<Renderer>()) { b.Encapsulate(r.bounds); if (r.name == "MI_RoundTiles") ridge = Mathf.Max(ridge, r.bounds.max.y); }
+                o.Append(label).Append(": bounds ").Append(b.size.x.ToString("0.0")).Append(" x ").Append(b.size.z.ToString("0.0")).Append(" m, top ").Append(b.max.y.ToString("0.0")).Append(" m (incl. chimney), ridge ").Append(ridge.ToString("0.0")).Append(" m\n");
+            }
+            o.Append("door opening height: ").Append(DoorHeight()).Append('\n');
+            ResidentRenderer rr = GetComponent<ResidentRenderer>();
+            if (rr != null && rr.View != null && rr.View.Residents.Count > 0)
+            {
+                float adult = 0f, child = 0f;
+                foreach (ResidentViewModel r in rr.View.Residents)
+                {
+                    GameObject g = GameObject.Find("Resident #" + r.ResidentId);
+                    if (g == null) continue;
+                    Bounds b = new Bounds(g.transform.position, Vector3.zero);
+                    foreach (Renderer x in g.GetComponentsInChildren<Renderer>()) b.Encapsulate(x.bounds);
+                    float hgt = b.max.y - g.transform.position.y;
+                    if (r.AgeBand == Colony.Core.Needs.AgeBand.Child) child = Mathf.Max(child, hgt); else adult = Mathf.Max(adult, hgt);
+                }
+                o.Append("resident height at near view: adult ").Append(adult.ToString("0.00")).Append(" m, child ").Append(child.ToString("0.00")).Append(" m\n");
+                if (cam != null) cam.LookAt(center, world.FarViewHeight());
+                for (int f = 0; f < 5; f++) yield return null;
+                foreach (ResidentViewModel r in rr.View.Residents)
+                {
+                    GameObject g = GameObject.Find("Resident #" + r.ResidentId);
+                    if (g == null || r.AgeBand == Colony.Core.Needs.AgeBand.Child) continue;
+                    o.Append("resident display scale at far view: ").Append(g.transform.localScale.y.ToString("0.00")).Append(" (adult height ").Append((adult * g.transform.localScale.y).ToString("0.00")).Append(" m)\n");
+                    break;
+                }
+            }
+            o.Append(world.SizeStats());
+            o.Append("road ribbon width 4.5 m; plaza diameter ").Append((46f * world.DisplayScale).ToString("0.0")).Append(" m; field side ").Append(((world.World.CellSizeM - 8f) * world.DisplayScale).ToString("0.0")).Append(" m\n");
+            foreach (string m in new[] { "Prop_WoodenFence_Single", "Prop_Crate", "Prop_Wagon", "Prop_Brick1", "Prop_Chimney" })
+            {
+                MegaKit.Assembly a = new MegaKit.Assembly();
+                if (!a.Add(m, Vector3.zero, 0f)) { o.Append(m).Append(": missing\n"); continue; }
+                MegaKit.Built pb = a.Build("measure " + m);
+                Bounds b = new Bounds(); bool any = false;
+                foreach (System.Collections.Generic.KeyValuePair<string, Mesh> part in pb.Parts) { if (!any) { b = part.Value.bounds; any = true; } else b.Encapsulate(part.Value.bounds); }
+                o.Append(m).Append(": ").Append(b.size.x.ToString("0.00")).Append(" x ").Append(b.size.z.ToString("0.00")).Append(" m, height ").Append(b.size.y.ToString("0.00")).Append(" m\n");
+            }
+            if (cam != null)
+            {
+                o.Append("camera: min height ").Append(cam.MinHeight.ToString("0")).Append(" m, max ").Append(cam.MaxHeight.ToString("0")).Append(" m\n");
+                o.Append("view far: height ").Append(world.FarViewHeight().ToString("0.0")).Append(" m, pitch ").Append(cam.PitchAt(world.FarViewHeight()).ToString("0.0")).Append(" deg\n");
+                o.Append("view near: height ").Append(world.NearViewHeight().ToString("0.0")).Append(" m, pitch ").Append(cam.PitchAt(world.NearViewHeight()).ToString("0.0")).Append(" deg\n");
+            }
+            o.Append("props placed ").Append(world.PropCount).Append(", core trees ").Append(world.TreeCount).Append(", decorative trees ").Append(world.DecorTreeCount).Append('\n');
+            File.WriteAllText(Path.Combine(_dir, _tag + "-measure-" + res + ".txt"), o.ToString());
+        }
+
+        /// <summary>民居门洞高度：在第一座民居的门所在的墙段，从外面水平射向屋内，逐 2 cm 抬高；能穿过外墙的最高高度就是门洞顶。</summary>
+        private static string DoorHeight()
+        {
+            GameObject g = GameObject.Find("House (household 1)");
+            if (g == null) return "house not found";
+            System.Collections.Generic.List<MeshCollider> temp = new System.Collections.Generic.List<MeshCollider>();
+            foreach (MeshFilter mf in g.GetComponentsInChildren<MeshFilter>())
+            {
+                if (mf.name.StartsWith("Outline") || mf.sharedMesh == null) continue;
+                MeshCollider mc = mf.gameObject.AddComponent<MeshCollider>();
+                mc.sharedMesh = mf.sharedMesh;
+                temp.Add(mc);
+            }
+            Physics.SyncTransforms();
+            // 模板 house = 3 × 4 模块：门在 +x 长边（本地 x = 3），z = -1 那一格
+            float top = 0f;
+            for (float y = 0.05f; y < 3.2f; y += 0.02f)
+            {
+                Vector3 from = g.transform.TransformPoint(new Vector3(8f, y, -1f));
+                Vector3 to = g.transform.TransformPoint(new Vector3(-8f, y, -1f));
+                RaycastHit[] hits = Physics.RaycastAll(from, (to - from).normalized, 16f);
+                float nearest = float.MaxValue;
+                foreach (RaycastHit h in hits)
+                {
+                    MeshCollider mc = h.collider as MeshCollider;
+                    if (mc == null || !temp.Contains(mc)) continue;
+                    nearest = Mathf.Min(nearest, h.distance);
+                }
+                // 外墙在本地 x = 3（距起点 5 m）；穿过门洞时最近的命中在屋里更远处
+                if (nearest > 5.6f) top = y; else if (top > 0f) break;
+            }
+            foreach (MeshCollider mc in temp) Destroy(mc);
+            return top > 0f ? top.ToString("0.00") + " m" : "not found (ray never passed the wall)";
         }
     }
 }

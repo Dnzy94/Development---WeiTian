@@ -77,8 +77,19 @@ namespace Weitian.Unity
             RaycastHit hit;
             // U5：居民在 LateUpdate 里移动 transform，碰撞体要到下一次物理步才同步；先同步，否则射线可能打在居民的旧位置（Editor 中稳定复现）
             Physics.SyncTransforms();
-            if (!Physics.Raycast(cam.ScreenPointToRay(screen), out hit, 10000f)) { Clear(); return false; }
+            Ray ray = cam.ScreenPointToRay(screen);
+            if (!Physics.Raycast(ray, out hit, 10000f)) { Clear(); return false; }
             WorldSelectable s = hit.collider.GetComponent<WorldSelectable>();
+            // 015：居民优先：射线先打到建筑或树、但同一条射线后面穿过一个居民时选居民（格距变小后，房屋之间的窄巷里的人常被前面的屋顶挡住一部分）
+            if (s == null || s.Kind != WorldSelectable.Target.Resident)
+            {
+                float best = float.MaxValue;
+                foreach (RaycastHit h in Physics.RaycastAll(ray, 10000f))
+                {
+                    WorldSelectable rs = h.collider.GetComponent<WorldSelectable>();
+                    if (rs != null && rs.Kind == WorldSelectable.Target.Resident && h.distance < best) { best = h.distance; s = rs; }
+                }
+            }
             if (s == null) { Clear(); return false; }
             Clear();
             if (s.Kind == WorldSelectable.Target.Resident) return SelectResident(s.ResidentId);

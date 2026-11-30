@@ -1,5 +1,16 @@
 {
     "note": "Provisional / Not User Frozen",
+    "display": {
+        "metersPerCell": 14.0,
+        "farSettlementFraction": 0.37,
+        "nearHeight": 17.0,
+        "pitchFar": 53.13,
+        "pitchNear": 45.0,
+        "pitchLowHeight": 12.0,
+        "pitchHighHeight": 70.0,
+        "maxHeightAt50": 1100.0,
+        "maxHeightMin": 250.0
+    },
     "spring": {
         "floodplain": [
             0.5199999809265137,

@@ -9,10 +9,12 @@ param(
     [int]$Width = 1280,
     [int]$Height = 720,
     # 010：界面语言。默认不传（游戏在测试模式下用英文，现有断言不变）；-Lang zh 时用中文界面跑同一套点击，结果写到 gui-<W>x<H>-zh
-    [string]$Lang = ""
+    [string]$Lang = "",
+    # 015：显示格距（只改画面换算，不改测试步骤）。默认不传 = 用 WeitianVisual.json；传值时结果写到 gui-<W>x<H>[-zh]-mpc<值>
+    [string]$MetersPerCell = ""
 )
 $ErrorActionPreference = "Stop"
-$Dir = Join-Path $PSScriptRoot ("..\unity\Logs\u4\gui-" + $Width + "x" + $Height + $(if ($Lang -ne "") { "-" + $Lang } else { "" }))
+$Dir = Join-Path $PSScriptRoot ("..\unity\Logs\u4\gui-" + $Width + "x" + $Height + $(if ($Lang -ne "") { "-" + $Lang } else { "" }) + $(if ($MetersPerCell -ne "") { "-mpc" + $MetersPerCell } else { "" }))
 $Dir = [System.IO.Path]::GetFullPath($Dir)
 if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }
 New-Item -ItemType Directory -Force $Dir | Out-Null
@@ -65,7 +67,7 @@ function Wait-State([scriptblock]$cond, [int]$seconds = 15) {
     return (Read-State)
 }
 
-$proc = Start-Process -FilePath $Exe -ArgumentList (@("-screen-fullscreen", "0", "-screen-width", "$Width", "-screen-height", "$Height", "-weitianGuiTest", $Dir, "-logFile", (Join-Path $Dir "player.log")) + $(if ($Lang -ne "") { @("-weitianLang", $Lang) } else { @() })) -PassThru
+$proc = Start-Process -FilePath $Exe -ArgumentList (@("-screen-fullscreen", "0", "-screen-width", "$Width", "-screen-height", "$Height", "-weitianGuiTest", $Dir, "-logFile", (Join-Path $Dir "player.log")) + $(if ($Lang -ne "") { @("-weitianLang", $Lang) } else { @() }) + $(if ($MetersPerCell -ne "") { @("-weitianMetersPerCell", $MetersPerCell) } else { @() })) -PassThru
 for ($i = 0; $i -lt 100 -and -not (Test-Path (Join-Path $Dir "state.txt")); $i++) { Start-Sleep -Milliseconds 300 }
 Start-Sleep -Seconds 2
 $proc.Refresh()

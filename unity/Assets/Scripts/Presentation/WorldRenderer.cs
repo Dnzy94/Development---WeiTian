@@ -85,7 +85,57 @@ namespace Weitian.Unity
         public int TreeCount { get { return _treeCount; } }
         /// <summary>U8：装饰树棵数（不可点选，只用于显示）。</summary>
         public int DecorTreeCount { get { return _decorTreeCount; } }
-        public float CellSize { get { return _world == null ? 50f : _world.CellSizeM; } }
+        /// <summary>015：画面上一格的边长（米）= 显示格距 displayMetersPerCell。Core 的格子大小（WorldView.CellSizeM）不变。</summary>
+        public float CellSize { get { return _world == null ? 50f : _cs; } }
+        /// <summary>015：显示缩放 = 显示格距 ÷ Core 格子大小（50 m 时为 1）。只用于"按格子调过的"显示量（格内槽位、中心空地、按格子调过的相机高度等）。</summary>
+        public float DisplayScale { get { return _world == null ? 1f : _k; } }
+        /// <summary>把 012/014 时按 50 m 格距调好的相机高度换算到当前显示格距（不低于相机最低高度）。</summary>
+        public float ScaledHeight(float heightAt50) { return Mathf.Max(8f, heightAt50 * DisplayScale); }
+
+        private float _cs = 50f, _k = 1f;
+        private Bounds _settlementBounds;
+        /// <summary>015：建筑（不含田）的包围盒，画面坐标（米）。</summary>
+        public Bounds SettlementBounds { get { return _settlementBounds; } }
+
+        /// <summary>
+        /// 015「拉远」视角的相机高度：让聚落（建筑包围盒的宽度）占画面宽度的 farSettlementFraction。
+        /// 按当前相机的视场与宽高比、相机在该高度的俯角算出（与 TopDownCamera 的摆放一致）。
+        /// </summary>
+        public float FarViewHeight()
+        {
+            Camera cam = Camera.main;
+            float vfov = cam != null ? cam.fieldOfView : 60f;
+            float aspect = cam != null && cam.aspect > 0.1f ? cam.aspect : 16f / 9f;
+            float hfov = 2f * Mathf.Atan(Mathf.Tan(vfov * 0.5f * Mathf.Deg2Rad) * aspect);
+            float want = Mathf.Max(_settlementBounds.size.x, _settlementBounds.size.z * 0.8f) / Mathf.Max(0.05f, _cfg.display.farSettlementFraction);
+            float pitch = _cfg.display.pitchFar * Mathf.Deg2Rad;
+            // 焦点处可见地面宽度 = 2 × 相机到焦点距离 × tan(hfov/2)，距离 = 高度 / sin(俯角)
+            float h = want * Mathf.Sin(pitch) / (2f * Mathf.Tan(hfov * 0.5f));
+            return Mathf.Clamp(h, _cfg.display.nearHeight * 2f, MaxCameraHeight());
+        }
+
+        /// <summary>015「拉近」视角的相机高度（米）。</summary>
+        public float NearViewHeight() { return _cfg.display.nearHeight; }
+
+        // 015：尺寸统计（只给量尺寸的测试模式用）：名字 → [棵数, 最低高, 最高高, 最小冠径, 最大冠径]
+        private readonly SortedDictionary<string, float[]> _sizeStats = new SortedDictionary<string, float[]>();
+        private void Stat(string name, float height, float diameter)
+        {
+            float[] v;
+            if (!_sizeStats.TryGetValue(name, out v)) { v = new[] { 0f, float.MaxValue, 0f, float.MaxValue, 0f }; _sizeStats[name] = v; }
+            v[0]++; v[1] = Mathf.Min(v[1], height); v[2] = Mathf.Max(v[2], height); v[3] = Mathf.Min(v[3], diameter); v[4] = Mathf.Max(v[4], diameter);
+        }
+        /// <summary>015：各类树的棵数、高度与冠径范围（米）。</summary>
+        public string SizeStats()
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            foreach (KeyValuePair<string, float[]> kv in _sizeStats)
+                sb.Append(kv.Key).Append(": n ").Append(kv.Value[0]).Append(", height ").Append(kv.Value[1].ToString("0.0")).Append("–").Append(kv.Value[2].ToString("0.0"))
+                  .Append(" m, crown diameter ").Append(kv.Value[3].ToString("0.0")).Append("–").Append(kv.Value[4].ToString("0.0")).Append(" m\n");
+            return sb.ToString();
+        }
+
+        public float MaxCameraHeight() { return Mathf.Max(_cfg.display.maxHeightMin, _cfg.display.maxHeightAt50 * DisplayScale); }
         public Season ShownSeason { get { return _season; } }
         public bool WindowsLit { get { return _windowsLit; } }
         /// <summary>012：炊烟是否显示（与暖光窗户同一条件：秋冬且聚落燃料档位不为空）。</summary>
@@ -141,6 +191,7 @@ namespace Weitian.Unity
             _roadSegs.Clear();
             _buildingSpots.Clear();
             _propCount = 0;
+            _sizeStats.Clear();
             for (int i = 0; i < _speciesCounts.Length; i++) _speciesCounts[i] = 0;
             _objectCount = 0;
             _treeCount = 0;
@@ -148,6 +199,8 @@ namespace Weitian.Unity
             _objectPos.Clear();
             _cfg = VisualConfig.Load();
             _world = new WorldView(_host.Session);
+            _cs = Mathf.Max(4f, _cfg.display.metersPerCell);
+            _k = _cs / Mathf.Max(1, _world.CellSizeM);
             _simSeen = _host.Session.Simulation;
             _root = new GameObject("Weitian World").transform;
             CreateMaterials();
@@ -172,7 +225,7 @@ namespace Weitian.Unity
 
         public Vector3 CellCenter(int cell)
         {
-            float cs = _world.CellSizeM;
+            float cs = _cs;
             return new Vector3((_world.CellX(cell) + 0.5f) * cs, 0f, (_world.CellY(cell) + 0.5f) * cs);
         }
 
@@ -186,8 +239,8 @@ namespace Weitian.Unity
 
         public int CellAt(Vector3 worldPoint)
         {
-            int x = Mathf.FloorToInt(worldPoint.x / _world.CellSizeM);
-            int y = Mathf.FloorToInt(worldPoint.z / _world.CellSizeM);
+            int x = Mathf.FloorToInt(worldPoint.x / _cs);
+            int y = Mathf.FloorToInt(worldPoint.z / _cs);
             if (!_world.InBounds(x, y)) return -1;
             return _world.CellOf(x, y);
         }
@@ -404,7 +457,8 @@ namespace Weitian.Unity
             if (_sun == null) return;
             VisualConfig.Shadows s = _cfg.shadows;
             QualitySettings.shadowDistance = Mathf.Clamp(h * s.distancePerHeight, s.minDistance, s.maxDistance);
-            bool on = _shadowsOn ? h <= s.offAboveHeight : h < s.offAboveHeight * 0.92f;   // 一点滞后，避免在临界高度来回切换
+            float off = ScaledHeight(s.offAboveHeight);   // 015：关阴影的相机高度是按 50 m 格距调的（「拉远」时用烘焙阴影），随显示格距换算
+            bool on = _shadowsOn ? h <= off : h < off * 0.92f;   // 一点滞后，避免在临界高度来回切换
             if (on != _shadowsOn)
             {
                 _shadowsOn = on;
@@ -420,7 +474,7 @@ namespace Weitian.Unity
         private void BuildGround()
         {
             int w = _world.Width, h = _world.Height;
-            float size = _world.CellSizeM;
+            float size = _cs;
             int pw = w * PixelsPerCell, ph = h * PixelsPerCell;
             _groundTexture = new Texture2D(pw, ph, TextureFormat.RGBA32, true);
             _groundTexture.filterMode = FilterMode.Trilinear;
@@ -501,8 +555,8 @@ namespace Weitian.Unity
         {
             int pw = _world.Width * PixelsPerCell, ph = _world.Height * PixelsPerCell;
             _glowMask = new float[pw * ph];
-            float pxPerM = PixelsPerCell / (float)_world.CellSizeM;
-            float r = _cfg.glow.radiusMeters * pxPerM;
+            float pxPerM = PixelsPerCell / _cs;
+            float r = _cfg.glow.radiusMeters * _k * pxPerM;   // 015：光晕按聚落间距调过，随显示格距缩放
             int ri = Mathf.CeilToInt(r);
             foreach (Vector3 p in _housePositions)
             {
@@ -527,7 +581,7 @@ namespace Weitian.Unity
         {
             int pw = _world.Width * PixelsPerCell, ph = _world.Height * PixelsPerCell;
             _shadowMask = new float[pw * ph];
-            float pxPerM = PixelsPerCell / (float)_world.CellSizeM;
+            float pxPerM = PixelsPerCell / _cs;
             Vector3 L = Quaternion.Euler(42f, -35f, 0f) * Vector3.forward;
             Vector2 per = new Vector2(L.x, L.z) / Mathf.Max(0.05f, -L.y);
             Vector2 dir = new Vector2(L.x, L.z).normalized;
@@ -660,7 +714,7 @@ namespace Weitian.Unity
             rr.sharedMaterial = _roadMat;
             rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             // 聚落中心空地（表现层）
-            GameObject plaza = PlaceholderWorld.Block(PrimitiveType.Cylinder, roads, CellCenter(_world.CenterCell) + new Vector3(0, 0.03f, 0), new Vector3(46f, 0.1f, 46f), Color.white, false);
+            GameObject plaza = PlaceholderWorld.Block(PrimitiveType.Cylinder, roads, CellCenter(_world.CenterCell) + new Vector3(0, 0.03f, 0), new Vector3(46f * _k, 0.1f, 46f * _k), Color.white, false);
             Renderer pr = plaza.GetComponent<Renderer>();
             pr.sharedMaterial = _plazaMat;
             pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -681,6 +735,7 @@ namespace Weitian.Unity
             _objectsRoot = new GameObject("Objects (from Core)").transform;
             _objectsRoot.SetParent(_root, false);
             Dictionary<int, int> perCell = new Dictionary<int, int>();
+            bool haveBounds = false;
             IList<WorldObject> objects = _world.Objects;
             for (int i = 0; i < objects.Count; i++)
             {
@@ -690,7 +745,7 @@ namespace Weitian.Unity
                 perCell.TryGetValue(o.Cell, out slot);
                 perCell[o.Cell] = slot + 1;
                 Vector2 off = Slots[slot % Slots.Length];
-                Vector3 pos = CellCenter(o.Cell) + new Vector3(off.x, 0, off.y);
+                Vector3 pos = CellCenter(o.Cell) + new Vector3(off.x, 0, off.y) * _k;   // 015：格内槽位是格子的比例位置
                 // 踩出来的泥土圈（014：画进地面贴图，取代 012 的方块院落）；让建筑在远景里也能看出"这里有人住"
                 _dirtStamps.Add(new Vector4(pos.x, pos.z, o.Kind == WorldObjectKind.House ? _cfg.dirtRing.houseRadius : _cfg.dirtRing.otherRadius, 1f));
                 _buildingSpots.Add(new Vector3(pos.x, pos.z, 6.5f));
@@ -701,7 +756,11 @@ namespace Weitian.Unity
                 _shadowStamps.Add(new Vector4(pos.x, pos.z, bs * 0.7f, bs));
                 foreach (Collider c in go.GetComponentsInChildren<Collider>()) c.gameObject.AddComponent<WorldSelectable>().SetObject(i);
                 _objectCount++;
+                Bounds ob = new Bounds(pos, Vector3.zero);
+                foreach (Renderer r in go.GetComponentsInChildren<Renderer>()) ob.Encapsulate(r.bounds);
+                if (!haveBounds) { _settlementBounds = ob; haveBounds = true; } else _settlementBounds.Encapsulate(ob);
             }
+            if (!haveBounds) _settlementBounds = new Bounds(CellCenter(_world.CenterCell), new Vector3(10f, 5f, 10f));
         }
 
         private GameObject BuildShape(WorldObject o, Vector3 pos, int index)
@@ -816,7 +875,7 @@ namespace Weitian.Unity
 
         private void BuildField(WorldObject o, int index)
         {
-            float side = _world.CellSizeM - 8f;
+            float side = (_world.CellSizeM - 8f) * _k;   // 015：田块占格子的同一比例
             GameObject f = PlaceholderWorld.Block(PrimitiveType.Cube, _objectsRoot, CellCenter(o.Cell) + new Vector3(0, 0.02f, 0), new Vector3(side, 0.15f, side), Color.white, true);
             f.name = o.Label;
             f.AddComponent<WorldSelectable>().SetObject(index);
@@ -855,7 +914,7 @@ namespace Weitian.Unity
 
         private long ChunkKey(float worldX, float worldZ)
         {
-            float size = _cfg.lod.chunkCells * _world.CellSizeM;
+            float size = _cfg.lod.chunkCells * _cs;
             int cx = Mathf.FloorToInt(worldX / size) + 1000, cz = Mathf.FloorToInt(worldZ / size) + 1000;
             return (long)cx * 10000 + cz;
         }
@@ -925,7 +984,7 @@ namespace Weitian.Unity
             Transform trees = new GameObject("Trees (presentation)").transform;
             trees.SetParent(_root, false);
             HashSet<int> occupied = Occupied();
-            float cs = _world.CellSizeM;
+            float cs = _cs;
             Dictionary<long, VisualMeshes.MergedBuilder[]> sets = new Dictionary<long, VisualMeshes.MergedBuilder[]>();
             for (int cell = 0; cell < _world.CellCount; cell++)
             {
@@ -945,6 +1004,7 @@ namespace Weitian.Unity
                     b[1].AddPrism(p, p + new Vector3(0, h * 0.45f, 0), 0.35f, 5);       // 树干
                     b[2].AddCrownLow(p + new Vector3(0, h * 0.30f, 0), r, 1.1f);         // 低细节树冠
                     _shadowStamps.Add(new Vector4(p.x, p.z, h * 0.30f + r * 1.1f, r));
+                    Stat("core tree (clickable)", h * 0.30f + r * 2.2f, r * 2f);
                     // 点选用的碰撞体（不渲染），位置、大小与 011 相同
                     GameObject c = new GameObject("Tree");
                     c.transform.SetParent(trees, false);
@@ -1064,11 +1124,14 @@ namespace Weitian.Unity
                 for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if (_world.InBounds(x + dx, y + dy)) near.Add(_world.CellOf(x + dx, y + dy));
             }
             int cx0 = _world.CellX(_world.CenterCell), cy0 = _world.CellY(_world.CenterCell);
-            float cs = _world.CellSizeM;
+            float cs = _cs;
             Dictionary<long, VisualMeshes.MergedBuilder[]> sets = new Dictionary<long, VisualMeshes.MergedBuilder[]>();
             int w = _world.Width, h = _world.Height;
-            for (int y = -f.skirtCells; y < h + f.skirtCells; y++)
-                for (int x = -f.skirtCells; x < w + f.skirtCells; x++)
+            // 015：密度按面积保持不变（每格棵数 × 显示缩放²，小数部分按（种子，坐标）取舍）；地图外一圈的宽度按米保持不变
+            float area = _k * _k;
+            int skirt = Mathf.CeilToInt(f.skirtCells / Mathf.Max(0.05f, _k));
+            for (int y = -skirt; y < h + skirt; y++)
+                for (int x = -skirt; x < w + skirt; x++)
                 {
                     bool inside = x >= 0 && y >= 0 && x < w && y < h;
                     bool nearSettlement = false;
@@ -1082,19 +1145,32 @@ namespace Weitian.Unity
                         nearSettlement = near.Contains(cell);
                         if (nearSettlement) k *= f.nearSettlementFactor;
                         float veg = 0.6f + 0.4f * _world.VegetationAt(cell) / 1000f;
-                        n = Mathf.RoundToInt(f.maxPerCell * k * veg * (0.75f + 0.5f * Hash01(x, y, 41)));
+                        n = AreaCount(f.maxPerCell * k * veg * (0.75f + 0.5f * Hash01(x, y, 41)), area, x, y);
                     }
-                    else n = Mathf.RoundToInt(f.skirtPerCell * (0.8f + 0.4f * Hash01(x, y, 43)));
+                    else n = AreaCount(f.skirtPerCell * (0.8f + 0.4f * Hash01(x, y, 43)), area, x, y);
                     for (int i = 0; i < n; i++)
                     {
                         float px = (x + 0.06f + 0.88f * Hash01(x * 64 + i, y, 51)) * cs;
                         float pz = (y + 0.06f + 0.88f * Hash01(x, y * 64 + i, 53)) * cs;
                         float size = 6.0f + 4.0f * Hash01(x * 64 + i, y * 64 + i, 57);
                         float jitter = Hash01(x + i * 7, y - i * 3, 59);
+                        int sp = Species(x, y, i, nearSettlement);
+                        // 015：格距变小后，聚落旁边的装饰树可能压到建筑或道路上：树冠离建筑 / 道路太近就不种（只看聚落周边一圈格，确定性）
+                        if (inside && nearSettlement)
+                        {
+                            float rr = sp == 0 ? size : sp == 1 ? size * 0.69f : sp == 2 ? size * 0.42f : 1f;
+                            if (NearRoad(px, pz, rr + 2f) || NearAnyBuilding(px, pz, rr)) continue;
+                        }
+                        if (inside)
+                        {
+                            if (sp == 0) Stat("decor broadleaf", 0.3f + size * 2.3f, size * 2f);
+                            else if (sp == 1) Stat("decor conifer", size * 2.3f, size * 2.3f * 0.6f);
+                            else if (sp == 2) Stat("decor shrub", size * 0.42f * 1.2f, size * 0.84f);
+                            else Stat("decor dead", size * 1.3f, size * 1.3f * 0.6f);
+                        }
                         long key = ChunkKey(px, pz);
                         VisualMeshes.MergedBuilder[] b;
                         if (!sets.TryGetValue(key, out b)) { b = new[] { new VisualMeshes.MergedBuilder(), new VisualMeshes.MergedBuilder() }; sets[key] = b; }
-                        int sp = Species(x, y, i, nearSettlement);
                         AddDecorTree(b[0], b[1], sp, new Vector3(px, 0f, pz), size, jitter, Hash01(x, y + i, 61), inside);
                         if (inside) _shadowStamps.Add(sp == 1 ? new Vector4(px, pz, size * 2.3f * 0.42f, size * 0.62f)
                             : sp == 2 ? new Vector4(px, pz, size * 0.25f, size * 0.42f)
@@ -1110,6 +1186,16 @@ namespace Weitian.Unity
                 EmitMesh(root, "Decor trees " + kv.Key, kv.Value[0], _foliageMat, chunk, true);
                 EmitMesh(root, "Decor trees (low) " + kv.Key, kv.Value[1], _foliageMat, chunk, false);
             }
+        }
+
+        /// <summary>015：按面积换算的棵数。50 m 格距（area = 1）时与 012 的四舍五入完全相同；其余格距小数部分按（种子，坐标）确定地取舍。</summary>
+        private int AreaCount(float perCellAt50, float area, int x, int y)
+        {
+            if (Mathf.Approximately(area, 1f)) return Mathf.RoundToInt(perCellAt50);
+            float v = perCellAt50 * area;
+            int n = Mathf.FloorToInt(v);
+            if (Hash01(x, y, 45) < v - n) n++;
+            return n;
         }
 
         /// <summary>一棵装饰树：完整网格加进 hi，低细节网格加进 lo（灌木与枯树在远处省略）。</summary>
@@ -1169,7 +1255,7 @@ namespace Weitian.Unity
         private void BuildEdge()
         {
             VisualConfig.Edge e = _cfg.edge;
-            float cs = _world.CellSizeM;
+            float cs = _cs;
             float W = _world.Width * cs, H = _world.Height * cs;
             List<float> xs = Axis(W, e), zs = Axis(H, e);
             int nx = xs.Count, nz = zs.Count;
@@ -1181,7 +1267,7 @@ namespace Weitian.Unity
                     float x = xs[i], z = zs[j];
                     float dx = Mathf.Max(0f, Mathf.Max(-x, x - W)), dz = Mathf.Max(0f, Mathf.Max(-z, z - H));
                     float d = Mathf.Max(dx, dz);
-                    float dc = d / cs;
+                    float dc = d / _world.CellSizeM;   // 015：地图外的远景按米不变（不随显示格距缩放）
                     float ramp = Smooth(e.startCells, e.fullCells, dc);
                     float bump = ValueNoise(x / 21f, z / 21f, 91) - 0.5f;
                     float hill = (ValueNoise(x / e.hillScale, z / e.hillScale, 93) - 0.3f) * e.hillHeight * Smooth(500f, 2000f, d);
@@ -1233,7 +1319,7 @@ namespace Weitian.Unity
             {
                 a.Add(x);
                 float d = Mathf.Max(0f, Mathf.Max(-x, x - length));
-                float step = x >= 0 && x < length ? Mathf.Min(_world.CellSizeM, Mathf.Max(e.denseStep, length - x)) : d < e.denseMeters ? e.denseStep : d < e.midMeters ? e.midStep : e.farStep;
+                float step = x >= 0 && x < length ? Mathf.Min(_cs, Mathf.Max(e.denseStep, length - x)) : d < e.denseMeters ? e.denseStep : d < e.midMeters ? e.midStep : e.farStep;
                 if (x < 0 && x + step > 0) step = -x;                  // 让 0 和地图边长正好是格点
                 if (x < length && x + step > length) step = length - x;
                 if (step < 1f) step = 1f;
@@ -1432,6 +1518,17 @@ namespace Weitian.Unity
             return false;
         }
 
+        private bool NearAnyBuilding(float x, float z, float margin)
+        {
+            for (int i = 0; i < _buildingSpots.Count; i++)
+            {
+                Vector3 s = _buildingSpots[i];
+                float dx = s.x - x, dz = s.y - z, r = s.z + margin;
+                if (dx * dx + dz * dz < r * r) return true;
+            }
+            return false;
+        }
+
         private bool NearOtherBuilding(float x, float z, float ownX, float ownZ)
         {
             for (int i = 0; i < _buildingSpots.Count; i++)
@@ -1513,7 +1610,7 @@ namespace Weitian.Unity
         {
             int pw = _world.Width * PixelsPerCell, ph = _world.Height * PixelsPerCell;
             _dirtMask = new float[pw * ph];
-            float pxPerM = PixelsPerCell / (float)_world.CellSizeM;
+            float pxPerM = PixelsPerCell / _cs;
             foreach (Vector4 st in _dirtStamps)
             {
                 float cx = st.x * pxPerM, cy = st.y * pxPerM, r = st.z * pxPerM;

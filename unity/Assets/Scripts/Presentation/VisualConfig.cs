@@ -154,7 +154,27 @@ namespace Weitian.Unity
             public float[] tip = { 0.09f, 0.07f, 0.05f, 0.97f };
         }
 
+        /// <summary>
+        /// 015 显示格距（Provisional）：Core 的一格在画面上画多少米。Core 的格子坐标、格子大小（content 里的 cell_size_m）都不变；
+        /// 渲染、相机、点选、居民、截图、自检全部经过 WorldRenderer 的同一个换算（CellCenter / CellAt / DisplayScale）。
+        /// 建筑、居民、树等物体的尺寸仍以米为单位，不随格距缩放；随格距缩放的只有"格内的相对位置"（槽位、散布、田块、中心空地）。
+        /// </summary>
+        [Serializable]
+        public sealed class Display
+        {
+            public float metersPerCell = 50f;
+            /// <summary>「拉远」视角：聚落（建筑包围盒）占画面宽度的比例。</summary>
+            public float farSettlementFraction = 0.37f;
+            /// <summary>「拉近」视角的相机高度（米，物体尺寸不随格距变，所以是固定值）。</summary>
+            public float nearHeight = 17f;
+            /// <summary>相机俯角：高处 pitchFar（012 起的 53.13°），低处渐变到 pitchNear；在 pitchLowHeight 以下全为 pitchNear，pitchHighHeight 以上全为 pitchFar。</summary>
+            public float pitchFar = 53.13f, pitchNear = 45f, pitchLowHeight = 12f, pitchHighHeight = 70f;
+            /// <summary>相机最高高度 = max(maxHeightMin, maxHeightAt50 × 格距 / 50)。</summary>
+            public float maxHeightAt50 = 1100f, maxHeightMin = 250f;
+        }
+
         public string note = "Provisional / Not User Frozen";
+        public Display display = new Display();
         public SeasonPalette spring, summer, autumn, winter;
         public Forest forest = new Forest();
         public Ui ui = new Ui();
@@ -195,6 +215,15 @@ namespace Weitian.Unity
             if (t != null) { try { c = JsonUtility.FromJson<VisualConfig>(t.text); } catch (Exception e) { Debug.LogWarning("WeitianVisual.json: " + e.Message); } }
             if (c == null) c = new VisualConfig();
             c.FillDefaults();
+            if (c.display == null) c.display = new Display();
+            // 015：测试用覆盖（同一个构建里比较几个显示格距）：-weitianMetersPerCell <米>
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < args.Length; i++)
+            {
+                float v;
+                if (args[i] == "-weitianMetersPerCell" && float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) && v >= 4f && v <= 200f)
+                    c.display.metersPerCell = v;
+            }
             _loaded = c;
             return c;
         }

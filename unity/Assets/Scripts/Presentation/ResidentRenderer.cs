@@ -110,16 +110,52 @@ namespace Weitian.Unity
 
             int dx, dy;
             _view.StandOffset(r.ResidentId, r.HomeCell, out dx, out dy);
-            b.Home = _world.ObjectPosition(WorldObjectKind.House, r.HouseholdId, r.HomeCell) + new Vector3(dx * 0.02f, 0, dy * 0.02f) + new Vector3(0, 0, -5f);
+            // 015：站位偏移随显示格距缩放（50 m 格距时 ±8 m），但不小于 0.6 倍（±4.8 m），否则一家人挤成一团、互相挡住
+            float k = Mathf.Max(_world.DisplayScale, 0.6f);
+            // 015：站在房屋南侧（相机一侧）的空地上：房屋半边最长 4.9 m，所以 z 至少 -6 m，不会站进墙里被屋顶挡住（012/014 的 -5 m ± 8 m 会落进房屋脚印）
+            b.Home = _world.ObjectPosition(WorldObjectKind.House, r.HouseholdId, r.HomeCell) + new Vector3(dx * 0.02f * k, 0, -6f - Mathf.Abs(dy) * 0.01f * k);
             _view.StandOffset(r.ResidentId, r.DestinationCell, out dx, out dy);
             Vector3 target = r.DestinationCell == r.HomeCell ? b.Home
-                : DestinationAnchor(r) + new Vector3(dx * 0.025f, 0, dy * 0.025f);
+                : DestinationAnchor(r) + new Vector3(dx * 0.025f * k, 0, dy * 0.025f * k);
             b.Destination = target;
             int[] cells = r.DestinationCell == r.HomeCell ? new int[0] : _world.World.Route(r.HomeCell, r.DestinationCell);
             List<Vector3> path = new List<Vector3> { b.Home };
-            for (int i = 1; i + 1 < cells.Length; i++) path.Add(_world.CellCenter(cells[i]));
+            for (int i = 1; i + 1 < cells.Length; i++)
+            {
+                // 015：每人在途中各走各的位置（按居民与格子确定，±2 m），同路的人不叠成一个
+                int lx, lz;
+                _view.StandOffset(r.ResidentId, cells[i], out lx, out lz);
+                Vector3 c = _world.CellCenter(cells[i]) + new Vector3(lx * 0.005f, 0f, lz * 0.005f);
+                if (!BuildingCells().Contains(cells[i])) { path.Add(c); continue; }
+                // 015：建筑立在格子中心，路线经过有建筑的格时不穿墙：拐弯走格角，直行走靠相机一侧（南侧）的格边。只改画面上的走位
+                Vector3 e = (c - _world.CellCenter(cells[i - 1])).normalized, x = (_world.CellCenter(cells[i + 1]) - c).normalized;
+                float half = _world.CellSize * 0.5f;
+                if (Vector3.Dot(e, x) < 0.5f) path.Add(c + (-e + x) * half);
+                else
+                {
+                    Vector3 side = new Vector3(e.z, 0f, -e.x);
+                    if (side.z > 0f || (Mathf.Approximately(side.z, 0f) && side.x > 0f)) side = -side;
+                    path.Add(c + (side - e) * half);
+                    path.Add(c + (side + e) * half);
+                }
+            }
             path.Add(target);
             b.Path = path.ToArray();
+        }
+
+        private HashSet<int> _buildingCells;
+        private object _buildingCellsWorld;
+
+        /// <summary>有建筑（民居、仓库、工作点；不含农田）的格子。</summary>
+        private HashSet<int> BuildingCells()
+        {
+            if (_buildingCells == null || !ReferenceEquals(_buildingCellsWorld, _world.World))
+            {
+                _buildingCells = new HashSet<int>();
+                foreach (WorldObject o in _world.World.Objects) if (o.Kind != WorldObjectKind.Field) _buildingCells.Add(o.Cell);
+                _buildingCellsWorld = _world.World;
+            }
+            return _buildingCells;
         }
 
         private Vector3 DestinationAnchor(ResidentViewModel r)
@@ -138,7 +174,7 @@ namespace Weitian.Unity
         {
             int progress;
             int phase = ResidentView.Phase(_host.Session.DayFractionPermille, out progress);
-            float lod = Camera.main == null ? 1f : Mathf.Clamp(Camera.main.transform.position.y / 260f, 1f, 6f);
+            float lod = Camera.main == null ? 1f : Mathf.Clamp(Camera.main.transform.position.y / _world.ScaledHeight(260f), 1f, 6f);   // 015：放大阈值随显示格距换算
             foreach (Body b in _bodies.Values)
             {
                 Vector3 pos;

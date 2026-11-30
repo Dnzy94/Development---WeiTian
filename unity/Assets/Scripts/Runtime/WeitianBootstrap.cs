@@ -62,6 +62,8 @@ namespace Weitian.Unity
             if (_renderer == null || _renderer.World == null) return;
             float size = _renderer.World.Width * _renderer.CellSize;
             _rig.Configure(Vector2.zero, new Vector2(size, _renderer.World.Height * _renderer.CellSize), _renderer.CellCenter(_renderer.World.CenterCell));
+            // 015：相机范围、起始高度（「拉远」视角）与俯角都来自同一个显示格距换算
+            _rig.SetScale(_renderer.MaxCameraHeight(), _renderer.FarViewHeight(), VisualConfig.Load().display);
             Destroy(this);
         }
     }

@@ -787,7 +787,7 @@ namespace Weitian.Unity
                 if (o.Kind != WorldObjectKind.Workplace || o.Id != job) continue;
                 _selection.SelectObject(i);
                 TopDownCamera cam = Camera.main == null ? null : Camera.main.GetComponent<TopDownCamera>();
-                if (cam != null) cam.LookAt(world.ObjectPosition(WorldObjectKind.Workplace, job, o.Cell), 120f);
+                if (cam != null) cam.LookAt(world.ObjectPosition(WorldObjectKind.Workplace, job, o.Cell), world.ScaledHeight(120f));
                 return;
             }
         }
