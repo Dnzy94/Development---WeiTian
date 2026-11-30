@@ -33,6 +33,9 @@ namespace Weitian.Unity
         }
 
         public ResidentView View { get { return _view; } }
+
+        /// <summary>015：模型原高 1.60 m；放大 1.125 倍到 1.80 m（门洞 2.25 m 的 0.8 倍）。远景放大后最高 4 m。</summary>
+        public const float BaseHeight = 1.60f, BodyScale = 1.125f, MaxFarHeight = 4f;
         public int Count { get { return _bodies.Count; } }
 
         private void Start()
@@ -112,11 +115,13 @@ namespace Weitian.Unity
             _view.StandOffset(r.ResidentId, r.HomeCell, out dx, out dy);
             // 015：站位偏移随显示格距缩放（50 m 格距时 ±8 m），但不小于 0.6 倍（±4.8 m），否则一家人挤成一团、互相挡住
             float k = Mathf.Max(_world.DisplayScale, 0.6f);
-            // 015：站在房屋南侧（相机一侧）的空地上：房屋半边最长 4.9 m，所以 z 至少 -6 m，不会站进墙里被屋顶挡住（012/014 的 -5 m ± 8 m 会落进房屋脚印）
-            b.Home = _world.ObjectPosition(WorldObjectKind.House, r.HouseholdId, r.HomeCell) + new Vector3(dx * 0.02f * k, 0, -6f - Mathf.Abs(dy) * 0.01f * k);
+            // 015：站在房屋东侧或西侧（按居民确定）离墙 1–1.8 m 的地方：不站进脚印，也不站在南面的小巷里（那里会被南边邻居的屋顶挡住）
+            b.Home = BesideBuilding(WorldObjectKind.House, r.HouseholdId, r.HomeCell, dx, dy);
             _view.StandOffset(r.ResidentId, r.DestinationCell, out dx, out dy);
+            int job = WorkplaceAt(r.DestinationCell);
             Vector3 target = r.DestinationCell == r.HomeCell ? b.Home
-                : DestinationAnchor(r) + new Vector3(dx * 0.025f * k, 0, dy * 0.025f * k);
+                : job > 0 ? BesideBuilding(WorldObjectKind.Workplace, job, r.DestinationCell, dx, dy)
+                : _world.CellCenter(r.DestinationCell) + new Vector3(dx * 0.025f * k, 0, dy * 0.025f * k);   // 农田
             b.Destination = target;
             int[] cells = r.DestinationCell == r.HomeCell ? new int[0] : _world.World.Route(r.HomeCell, r.DestinationCell);
             List<Vector3> path = new List<Vector3> { b.Home };
@@ -158,15 +163,22 @@ namespace Weitian.Unity
             return _buildingCells;
         }
 
-        private Vector3 DestinationAnchor(ResidentViewModel r)
+        private int WorkplaceAt(int cell)
         {
-            WorldView w = _world.World;
             for (int j = 1; j <= Job.Count; j++)
-            {
-                if (_host.Session.Simulation.Player.Get<Colony.Core.Spatial.SpatialPlayerView>().WorkplaceCell(j) == r.DestinationCell)
-                    return _world.ObjectPosition(WorldObjectKind.Workplace, j, r.DestinationCell) + new Vector3(0, 0, -8f);
-            }
-            return _world.CellCenter(r.DestinationCell); // 农田
+                if (_host.Session.Simulation.Player.Get<Colony.Core.Spatial.SpatialPlayerView>().WorkplaceCell(j) == cell) return j;
+            return 0;
+        }
+
+        /// <summary>015：建筑东侧或西侧的站位（dx 的正负选边，离墙 1–1.8 m；dy 决定沿墙的前后位置）。</summary>
+        private Vector3 BesideBuilding(WorldObjectKind kind, int id, int cell, int dx, int dy)
+        {
+            Vector3 c = _world.ObjectPosition(kind, id, cell);
+            Vector3 ext = _world.ObjectExtents(kind, id);
+            float side = dx >= 0 ? 1f : -1f;
+            float x = side * (ext.x + 1.0f + Mathf.Abs(dx) * 0.002f);
+            float z = Mathf.Clamp(dy * 0.006f, -ext.z, ext.z);
+            return c + new Vector3(x, 0f, z);
         }
 
         /// <summary>表现层：按当天进度把每个居民放在路线上（暂停时当天进度不变，所以不动）。</summary>
@@ -174,7 +186,8 @@ namespace Weitian.Unity
         {
             int progress;
             int phase = ResidentView.Phase(_host.Session.DayFractionPermille, out progress);
-            float lod = Camera.main == null ? 1f : Mathf.Clamp(Camera.main.transform.position.y / _world.ScaledHeight(260f), 1f, 6f);   // 015：放大阈值随显示格距换算
+            // 015：放大阈值随显示格距换算；放大后的身高不超过 4 m（PM 要求）
+            float lod = Camera.main == null ? 1f : Mathf.Clamp(Camera.main.transform.position.y / _world.ScaledHeight(260f), 1f, MaxFarHeight / (BaseHeight * BodyScale));
             foreach (Body b in _bodies.Values)
             {
                 Vector3 pos;
@@ -182,7 +195,7 @@ namespace Weitian.Unity
                 else if (phase == 2) pos = b.Destination;
                 else pos = Along(b.Path, phase == 1 ? progress : 1000 - progress);
                 b.Root.transform.position = pos;
-                float scale = (b.Child ? 0.65f : 1f) * lod;
+                float scale = (b.Child ? 0.65f : 1f) * BodyScale * lod;
                 b.Root.transform.localScale = new Vector3(scale, scale, scale);
             }
             MarkSelected(lod);

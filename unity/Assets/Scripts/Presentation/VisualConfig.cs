@@ -82,7 +82,7 @@ namespace Weitian.Unity
         [Serializable]
         public sealed class Props
         {
-            public float fenceChance = 0.7f, crateChance = 0.7f, wagonChance = 0.6f, stoneChance = 0.6f;
+            public float fenceChance = 0.9f, crateChance = 0.9f, wagonChance = 0.75f, stoneChance = 0.8f;
             public float roadClearance = 3.5f;
         }
 
@@ -90,7 +90,9 @@ namespace Weitian.Unity
         [Serializable]
         public sealed class DirtRing
         {
-            public float houseRadius = 11f, otherRadius = 13f, strength = 0.85f;
+            public float houseRadius = 7.5f, otherRadius = 9f, strength = 0.85f;
+            /// <summary>015：中心空地半径（米）、画进地面的道路宽度（米）。</summary>
+            public float plazaRadius = 6.5f, roadWidth = 3.5f;
         }
 
         /// <summary>012 炊烟：秋冬、聚落燃料档位不为空时，所有房屋一致冒烟（聚落级事实）；数量有上限。</summary>
@@ -119,12 +121,12 @@ namespace Weitian.Unity
             public float clearRadiusCells = 2.5f;
             /// <summary>从 clearRadius 到这么多格，密度从 0 线性升到 maxPerCell。</summary>
             public float fullDensityAtCells = 7f;
-            public int maxPerCell = 24;
+            public int maxPerCell = 60;   // 015：24 → 60（树冠缩到 5–9 m 后加密）
             /// <summary>建筑、田地、道路所在格的邻格密度系数（让聚落边缘稀疏）。</summary>
             public float nearSettlementFactor = 0.35f;
             /// <summary>地图外围一圈装饰森林的宽度（格）与每格棵数。</summary>
             public int skirtCells = 5;   // 012：6 → 5（更外面由远景林冠接上）
-            public int skirtPerCell = 22;
+            public int skirtPerCell = 55;
         }
 
         [Serializable]

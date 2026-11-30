@@ -28,7 +28,8 @@ namespace Weitian.Unity
     /// </summary>
     public sealed class WorldRenderer : MonoBehaviour
     {
-        private const int PixelsPerCell = 16;
+        /// <summary>015：地面贴图每格像素数 = 显示格距 / 0.6 m（16–32），14 m 格距时约 0.6 m 一个像素。</summary>
+        private int PixelsPerCell = 16;
 
         // 装饰植被调色板序号（Weitian/Foliage 着色器的 _Pal）
         private const int PalBroadA = 0, PalBroadB = 1, PalConifer = 2, PalShrub = 3, PalDead = 4, PalCanopyA = 5, PalCanopyB = 6;
@@ -197,16 +198,24 @@ namespace Weitian.Unity
             _treeCount = 0;
             _decorTreeCount = 0;
             _objectPos.Clear();
+            _objectExtents.Clear();
             _cfg = VisualConfig.Load();
             _world = new WorldView(_host.Session);
             _cs = Mathf.Max(4f, _cfg.display.metersPerCell);
             _k = _cs / Mathf.Max(1, _world.CellSizeM);
+            PixelsPerCell = Mathf.Clamp(Mathf.RoundToInt(_cs / 0.6f), 16, 32);
+            _doors.Clear();
+            _objectByIndex.Clear();
+            _pendingProps.Clear();
             _simSeen = _host.Session.Simulation;
             _root = new GameObject("Weitian World").transform;
             CreateMaterials();
             BuildGround();
-            BuildRoads();
             BuildObjects();
+            BuildRoads();
+            foreach (System.Action a in _pendingProps) a();   // 015：细节物件要避开道路，所以等道路算好再摆
+            if (_modelsOk) BuildPlazaProps();
+            _pendingProps.Clear();
             PrepareSpeciesFields();
             BuildTrees();
             BuildDecorForest();
@@ -227,6 +236,14 @@ namespace Weitian.Unity
         {
             float cs = _cs;
             return new Vector3((_world.CellX(cell) + 0.5f) * cs, 0f, (_world.CellY(cell) + 0.5f) * cs);
+        }
+
+        private readonly Dictionary<long, Vector3> _objectExtents = new Dictionary<long, Vector3>();
+        /// <summary>015：建筑在画面上的半尺寸（世界坐标轴对齐包围盒，米）；没有时按民居估计。</summary>
+        public Vector3 ObjectExtents(WorldObjectKind kind, int id)
+        {
+            Vector3 e;
+            return _objectExtents.TryGetValue((long)kind * 100000 + id, out e) ? e : new Vector3(4.9f, 4f, 4.9f);
         }
 
         /// <summary>某个世界对象实际摆放的位置（房屋按家户、工作点按岗位）；没有时返回格子中心。</summary>
@@ -624,6 +641,8 @@ namespace Weitian.Unity
             Color bank = VisualConfig.C(p.bank);
             Color32[] pixels = new Color32[pw * ph];
             float amp = _cfg.groundNoise;
+            // 015：岸线离陆地格中心至少 6.5 m（建筑半边最长 4.9 m），50 m 格距时与 012 相同（0.25 格）；最多到格边
+            float shoreT = Mathf.Clamp(6.5f / _cs, 0.25f, 0.5f);
             float glow = _windowsLit && _glowMask != null ? _cfg.glow.strength : 0f;
             float shadowK = _bakedShadows && _shadowMask != null ? _cfg.shadows.bakedStrength : 0f;
             Color glowCol = VisualConfig.C(_cfg.glow.color);
@@ -645,8 +664,8 @@ namespace Weitian.Unity
                     Color wc = Color.Lerp(Color.Lerp(waterCol[c00], waterCol[c10], tx), Color.Lerp(waterCol[c01], waterCol[c11], tx), ty);
                     float n = _noise[y * pw + x];
                     Color col;
-                    float shore = Smooth(0.20f, 0.30f, wv);
-                    float bankW = Smooth(0.10f, 0.19f, wv) * (1f - shore);
+                    float shore = Smooth(shoreT - 0.05f, shoreT + 0.05f, wv);
+                    float bankW = Smooth(shoreT - 0.15f, shoreT - 0.06f, wv) * (1f - shore);
                     Color edge = Color.Lerp(l, bank, bankW * 0.8f);
                     col = shore <= 0f ? edge * (1f + n * amp * 2f) : Color.Lerp(edge * (1f + n * amp * 1.5f), wc * (1f + n * amp * 0.3f), shore);
                     if (dirtK > 0f)
@@ -691,34 +710,76 @@ namespace Weitian.Unity
             return new Color(baseColor.r * shade, baseColor.g * shade, baseColor.b * shade, 1f);
         }
 
-        // ---------- 道路（表现层夹具；只平滑显示，不改路径格）----------
+        // ---------- 道路（表现层夹具；只改画法，不改路径格）----------
 
+        /// <summary>
+        /// 015：道路画进地面贴图（泥土色、边缘按噪声渐变到草地），不再是硬边的带子；中心空地也画进去（不规则的一块），不再是圆盘。
+        /// 路线仍是 WorldView.Roads 的格子序列，只改画法：起点在中心建筑外沿；经过有建筑的格时绕开建筑脚印（拐弯走格角、直行走靠相机一侧的格边）；
+        /// 终点停在建筑门前（门的位置来自模型模板，与 BuildModelShape 一致）。只用于显示。
+        /// </summary>
         private void BuildRoads()
         {
-            Transform roads = new GameObject("Roads (presentation)").transform;
-            roads.SetParent(_root, false);
-            VisualMeshes.MergedBuilder b = new VisualMeshes.MergedBuilder();
+            Dictionary<int, int> buildingAt = new Dictionary<int, int>();
+            IList<WorldObject> objs = _world.Objects;
+            for (int i = 0; i < objs.Count; i++) if (objs[i].Kind != WorldObjectKind.Field && !buildingAt.ContainsKey(objs[i].Cell)) buildingAt[objs[i].Cell] = i;
+            float half = _cs * 0.5f;
             foreach (int[] road in _world.Roads)
             {
                 if (road.Length < 2) continue;
                 List<Vector3> pts = new List<Vector3>();
-                foreach (int c in road) pts.Add(CellCenter(c));
-                List<Vector3> smooth = VisualMeshes.Chaikin(pts, 3);
+                Vector3 c0 = CellCenter(road[0]), c1 = CellCenter(road[1]);
+                pts.Add(buildingAt.ContainsKey(road[0]) ? c0 + (c1 - c0).normalized * Mathf.Min(half, _cfg.dirtRing.plazaRadius) : c0);
+                for (int i = 1; i + 1 < road.Length; i++)
+                {
+                    Vector3 c = CellCenter(road[i]);
+                    if (!buildingAt.ContainsKey(road[i])) { pts.Add(c); continue; }
+                    Vector3 e = (c - CellCenter(road[i - 1])).normalized, x = (CellCenter(road[i + 1]) - c).normalized;
+                    if (Vector3.Dot(e, x) < 0.5f) pts.Add(c + (-e + x) * half);
+                    else
+                    {
+                        Vector3 side = new Vector3(e.z, 0f, -e.x);
+                        if (side.z > 0f || (Mathf.Approximately(side.z, 0f) && side.x > 0f)) side = -side;
+                        pts.Add(c + (side - e) * half);
+                        pts.Add(c + (side + e) * half);
+                    }
+                }
+                int last = road[road.Length - 1];
+                Vector3 cl = CellCenter(last);
+                int obj;
+                Vector4 door;
+                if (buildingAt.TryGetValue(last, out obj) && _doors.TryGetValue(obj, out door))
+                {
+                    Vector3 d = new Vector3(door.x, 0f, door.y), outward = new Vector3(door.z, 0f, door.w);
+                    Vector3 approach = d + outward * 3f;
+                    Vector3 prev = pts[pts.Count - 1];
+                    Vector3 bpos = ObjectPositionByIndex(obj);
+                    // 来路在建筑背面或侧面：先绕到门前那一侧（走建筑外接圆外的拐点）
+                    if (Vector3.Dot(prev - bpos, outward) < 2f)
+                    {
+                        Vector3 lat = new Vector3(outward.z, 0f, -outward.x);
+                        if (Vector3.Dot(prev - bpos, lat) < 0f) lat = -lat;
+                        float r = BuildingRadius(obj) + 2.5f;
+                        pts.Add(bpos + lat * r);
+                        pts.Add(bpos + (lat + outward) * (r * 0.75f));
+                    }
+                    pts.Add(approach);
+                    pts.Add(d);
+                }
+                else pts.Add(buildingAt.ContainsKey(last) ? cl - (cl - pts[pts.Count - 1]).normalized * Mathf.Min(half, 7f) : cl);
+                List<Vector3> smooth = VisualMeshes.Chaikin(pts, 2);
                 for (int k = 0; k + 1 < smooth.Count; k++) _roadSegs.Add(new Vector4(smooth[k].x, smooth[k].z, smooth[k + 1].x, smooth[k + 1].z));
-                b.AddRibbon(smooth, 4.5f, 0.05f);
             }
-            GameObject go = new GameObject("Road ribbons");
-            go.transform.SetParent(roads, false);
-            go.AddComponent<MeshFilter>().sharedMesh = b.Build("Roads");
-            MeshRenderer rr = go.AddComponent<MeshRenderer>();
-            rr.sharedMaterial = _roadMat;
-            rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            // 聚落中心空地（表现层）
-            GameObject plaza = PlaceholderWorld.Block(PrimitiveType.Cylinder, roads, CellCenter(_world.CenterCell) + new Vector3(0, 0.03f, 0), new Vector3(46f * _k, 0.1f, 46f * _k), Color.white, false);
-            Renderer pr = plaza.GetComponent<Renderer>();
-            pr.sharedMaterial = _plazaMat;
-            pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            // 中心空地：不规则的一块泥土（画进地面贴图）
+            Vector3 plaza = CellCenter(_world.CenterCell);
+            _dirtStamps.Add(new Vector4(plaza.x, plaza.z, _cfg.dirtRing.plazaRadius * 1.25f, 1f));
         }
+
+        /// <summary>015：每座模型建筑的门：(门外 1.8 m 处的 x, z, 朝外方向 x, z)，按对象序号。</summary>
+        private readonly Dictionary<int, Vector4> _doors = new Dictionary<int, Vector4>();
+        private readonly Dictionary<int, Vector3> _objectByIndex = new Dictionary<int, Vector3>();   // (x, z, 外接半径)
+
+        private Vector3 ObjectPositionByIndex(int index) { Vector3 v; return _objectByIndex.TryGetValue(index, out v) ? new Vector3(v.x, 0f, v.y) : Vector3.zero; }
+        private float BuildingRadius(int index) { Vector3 v; return _objectByIndex.TryGetValue(index, out v) ? v.z : 6f; }
 
         // ---------- 建筑、农田、工作点（来自 Core）----------
 
@@ -748,7 +809,6 @@ namespace Weitian.Unity
                 Vector3 pos = CellCenter(o.Cell) + new Vector3(off.x, 0, off.y) * _k;   // 015：格内槽位是格子的比例位置
                 // 踩出来的泥土圈（014：画进地面贴图，取代 012 的方块院落）；让建筑在远景里也能看出"这里有人住"
                 _dirtStamps.Add(new Vector4(pos.x, pos.z, o.Kind == WorldObjectKind.House ? _cfg.dirtRing.houseRadius : _cfg.dirtRing.otherRadius, 1f));
-                _buildingSpots.Add(new Vector3(pos.x, pos.z, 6.5f));
                 _objectPos[(long)o.Kind * 100000 + o.Id] = pos;
                 GameObject go = BuildShape(o, pos, i);
                 go.name = o.Label;
@@ -759,6 +819,10 @@ namespace Weitian.Unity
                 Bounds ob = new Bounds(pos, Vector3.zero);
                 foreach (Renderer r in go.GetComponentsInChildren<Renderer>()) ob.Encapsulate(r.bounds);
                 if (!haveBounds) { _settlementBounds = ob; haveBounds = true; } else _settlementBounds.Encapsulate(ob);
+                float br = Mathf.Max(ob.extents.x, ob.extents.z) + 0.3f;
+                _buildingSpots.Add(new Vector3(pos.x, pos.z, br));
+                _objectByIndex[i] = new Vector3(pos.x, pos.z, br);
+                _objectExtents[(long)o.Kind * 100000 + o.Id] = ob.extents;
             }
             if (!haveBounds) _settlementBounds = new Bounds(CellCenter(_world.CenterCell), new Vector3(10f, 5f, 10f));
         }
@@ -1152,30 +1216,30 @@ namespace Weitian.Unity
                     {
                         float px = (x + 0.06f + 0.88f * Hash01(x * 64 + i, y, 51)) * cs;
                         float pz = (y + 0.06f + 0.88f * Hash01(x, y * 64 + i, 53)) * cs;
-                        float size = 6.0f + 4.0f * Hash01(x * 64 + i, y * 64 + i, 57);
+                        float size = 2.5f + 2.0f * Hash01(x * 64 + i, y * 64 + i, 57);   // 015：树冠半径 2.5–4.5 m（冠径 5–9 m，规格）
                         float jitter = Hash01(x + i * 7, y - i * 3, 59);
                         int sp = Species(x, y, i, nearSettlement);
                         // 015：格距变小后，聚落旁边的装饰树可能压到建筑或道路上：树冠离建筑 / 道路太近就不种（只看聚落周边一圈格，确定性）
                         if (inside && nearSettlement)
                         {
-                            float rr = sp == 0 ? size : sp == 1 ? size * 0.69f : sp == 2 ? size * 0.42f : 1f;
+                            float rr = sp == 0 ? size : sp == 1 ? (size * 3f + 0.5f) * 0.3f : sp == 2 ? size * 0.42f : 1f;
                             if (NearRoad(px, pz, rr + 2f) || NearAnyBuilding(px, pz, rr)) continue;
                         }
                         if (inside)
                         {
-                            if (sp == 0) Stat("decor broadleaf", 0.3f + size * 2.3f, size * 2f);
-                            else if (sp == 1) Stat("decor conifer", size * 2.3f, size * 2.3f * 0.6f);
+                            if (sp == 0) Stat("decor broadleaf", BroadleafBase(size) + size * 2.3f, size * 2f);
+                            else if (sp == 1) Stat("decor conifer", size * 3f + 0.5f, (size * 3f + 0.5f) * 0.6f);
                             else if (sp == 2) Stat("decor shrub", size * 0.42f * 1.2f, size * 0.84f);
-                            else Stat("decor dead", size * 1.3f, size * 1.3f * 0.6f);
+                            else Stat("decor dead", size * 2.4f, size * 2.4f * 0.6f);
                         }
                         long key = ChunkKey(px, pz);
                         VisualMeshes.MergedBuilder[] b;
                         if (!sets.TryGetValue(key, out b)) { b = new[] { new VisualMeshes.MergedBuilder(), new VisualMeshes.MergedBuilder() }; sets[key] = b; }
                         AddDecorTree(b[0], b[1], sp, new Vector3(px, 0f, pz), size, jitter, Hash01(x, y + i, 61), inside);
-                        if (inside) _shadowStamps.Add(sp == 1 ? new Vector4(px, pz, size * 2.3f * 0.42f, size * 0.62f)
+                        if (inside) _shadowStamps.Add(sp == 1 ? new Vector4(px, pz, (size * 3f + 0.5f) * 0.42f, (size * 3f + 0.5f) * 0.28f)
                             : sp == 2 ? new Vector4(px, pz, size * 0.25f, size * 0.42f)
-                            : sp == 3 ? new Vector4(px, pz, size * 0.8f, 0.8f)
-                            : new Vector4(px, pz, 0.3f + size * 1.15f, size));
+                            : sp == 3 ? new Vector4(px, pz, size * 1.4f, 0.6f)
+                            : new Vector4(px, pz, BroadleafBase(size) + size * 1.15f, size));
                         _speciesCounts[sp]++;
                         _decorTreeCount++;
                     }
@@ -1198,6 +1262,9 @@ namespace Weitian.Unity
             return n;
         }
 
+        /// <summary>015：阔叶装饰树树冠底部离地高度（米）。</summary>
+        private static float BroadleafBase(float crownRadius) { return 2.0f + crownRadius * 0.4f; }
+
         /// <summary>一棵装饰树：完整网格加进 hi，低细节网格加进 lo（灌木与枯树在远处省略）。</summary>
         private void AddDecorTree(VisualMeshes.MergedBuilder hi, VisualMeshes.MergedBuilder lo, int species, Vector3 p, float size, float jitter, float squash, bool inside)
         {
@@ -1207,13 +1274,17 @@ namespace Weitian.Unity
                 {
                     int pal = jitter < (inside ? 0.5f : 0.35f) ? PalBroadB : PalBroadA;
                     Color32 tint = VisualMeshes.FoliageTint(pal, Hash01((int)p.x, (int)p.z, 63), 0.45f);
-                    hi.Tint = tint; hi.AddCrown(p + new Vector3(0, 0.3f, 0), size, 1.15f, squash);
-                    lo.Tint = tint; lo.AddCrownLow(p + new Vector3(0, 0.3f, 0), size, 1.15f);
+                    // 015：树干 + 抬高的树冠：总高 9–14 m，冠径 5–9 m
+                    float baseY = BroadleafBase(size);
+                    hi.Tint = VisualMeshes.FoliageTint(PalDead, jitter, 0.1f);
+                    hi.AddPrism(p, p + new Vector3(0, baseY + size * 0.6f, 0), 0.22f + size * 0.04f, 5);
+                    hi.Tint = tint; hi.AddCrown(p + new Vector3(0, baseY, 0), size, 1.15f, squash);
+                    lo.Tint = tint; lo.AddCrownLow(p + new Vector3(0, baseY, 0), size, 1.15f);
                     break;
                 }
                 case 1:   // 针叶：两层圆锥，高而窄；冬季覆雪
                 {
-                    float hgt = size * 2.3f;
+                    float hgt = size * 3f + 0.5f;   // 015：高 8–14 m，底径 4.8–8.4 m
                     Color32 tint = VisualMeshes.FoliageTint(PalConifer, jitter, 1f);
                     hi.Tint = tint;
                     hi.AddCone(p + new Vector3(0, hgt * 0.10f, 0), hgt * 0.30f, hgt * 0.55f, 7, squash);
@@ -1231,7 +1302,7 @@ namespace Weitian.Unity
                 }
                 default:  // 枯树：干和两根枝
                 {
-                    float hgt = size * 1.3f;
+                    float hgt = size * 2.4f;   // 015：高 6–11 m
                     Color32 tint = VisualMeshes.FoliageTint(PalDead, jitter, 0.4f);
                     hi.Tint = tint;
                     Vector3 top = p + new Vector3(0, hgt, 0);
@@ -1484,10 +1555,23 @@ namespace Weitian.Unity
             if (o.Kind == WorldObjectKind.Workplace && o.Id == Job.Forestry)
                 for (int i = 0; i < 4; i++)
                 {
-                    GameObject log = PlaceholderWorld.Block(PrimitiveType.Cylinder, g.transform, pos + new Vector3(5.5f, 0.6f + (i % 2) * 1.1f, -2f + i * 1.2f), new Vector3(1.1f, 7f, 1.1f), new Color(0.45f, 0.32f, 0.20f), true);
-                    log.transform.rotation = Quaternion.Euler(0, 0, 90f);
+                    // 015：木料堆放在小屋背面（本地 -x，与门相反），沿背墙平放；以前按世界 +x 摆放，常常堵在门前的路上
+                    Vector3 local = new Vector3(-4.0f - (i % 2) * 1.15f, 0.05f + (i / 2) * 1.0f, 0f);
+                    GameObject log = PlaceholderWorld.Block(PrimitiveType.Cylinder, g.transform, g.transform.TransformPoint(local), new Vector3(1.1f, 7f, 1.1f), new Color(0.45f, 0.32f, 0.20f), true);
+                    log.transform.rotation = g.transform.rotation * Quaternion.Euler(90f, 0, 0);
+                    log.transform.position = g.transform.TransformPoint(local + new Vector3(0f, 0.55f, 0f));   // Block 把位置抬高了半个长度（按竖放算的），躺倒后放回地面
                 }
-            BuildProps(o, pos, yaw, b);
+            // 015：门的位置（模板：门在本地 +x 长边、第 lm/2-1+lm%2 个模块），给道路的终点用
+            {
+                float dhx = (b.Size.x - 2.2f) / 2f, dhz = (b.Size.z - 1.8f) / 2f;
+                int lm = Mathf.RoundToInt(dhz);
+                float zd = -dhz + 1f + 2f * (lm / 2 - 1 + lm % 2);
+                Vector3 dp = g.transform.TransformPoint(new Vector3(dhx + 1.8f, 0f, zd));   // 道路终点：门外 1.8 m（画出来的路面边缘刚到墙）
+                Vector3 dn = g.transform.TransformDirection(Vector3.right);
+                _doors[index] = new Vector4(dp.x, dp.z, dn.x, dn.z);
+            }
+            float pyaw = yaw;
+            _pendingProps.Add(() => BuildProps(o, pos, pyaw, b));
             return g;
         }
 
@@ -1503,6 +1587,48 @@ namespace Weitian.Unity
             if (want >= 0 && _outlines.TryGetValue(want, out list)) foreach (GameObject g in list) if (g != null) g.SetActive(true);
         }
 
+        private readonly List<System.Action> _pendingProps = new List<System.Action>();
+
+        /// <summary>
+        /// 015：中心空地边上的杂物（木箱堆、板车、石块，只用素材包里有的）：在中心空地外沿一圈、建筑之间的空地上按（种子，角度）挑位置，
+        /// 不压路、不压建筑。并入区块的近处组（远处不显示）。只用于显示。
+        /// </summary>
+        private void BuildPlazaProps()
+        {
+            Vector3 c = CellCenter(_world.CenterCell);
+            MegaKit.Assembly a = new MegaKit.Assembly();
+            int placed = 0;
+            float clear = _cfg.props.roadClearance;
+            for (int i = 0; i < 28; i++)
+            {
+                float ang = (i / 28f + Hash01(i, 7, 201) * 0.02f) * Mathf.PI * 2f;
+                float rad = _cfg.dirtRing.plazaRadius + 2f + Hash01(i, 9, 203) * _cs * 0.9f;
+                float x = c.x + Mathf.Cos(ang) * rad, z = c.z + Mathf.Sin(ang) * rad;
+                if (NearRoad(x, z, clear) || NearAnyBuilding(x, z, 1.2f) || NearWater(x, z, 2.5f)) continue;
+                float roll = Hash01(i, 11, 205), yaw = Hash01(i, 13, 207) * 360f;
+                if (roll < 0.45f) { if (a.Add("Prop_Crate", new Vector3(x, 0f, z), yaw)) placed++; if (Hash01(i, 15, 209) < 0.6f && a.Add("Prop_Crate", new Vector3(x + 1.2f, 0f, z + 0.3f), yaw + 20f)) placed++; }
+                else if (roll < 0.6f) { if (!NearAnyBuilding(x, z, 3f) && a.Add("Prop_Wagon", new Vector3(x, 0f, z), yaw)) placed++; }
+                else if (roll < 0.85f) { for (int k = 0; k < 3; k++) if (a.Add(MegaKit.Stones[(i + k) % 4], new Vector3(x + k * 0.5f, 0f, z + (k % 2) * 0.4f), yaw + 40f * k)) placed++; }
+            }
+            if (placed == 0) return;
+            _propCount += placed;
+            MegaKit.Built pb = a.Build("Plaza props");
+            Transform parent = new GameObject("Props plaza").transform;
+            parent.SetParent(_objectsRoot, false);
+            LodChunk chunk = Chunk(ChunkKey(c.x, c.z));
+            foreach (KeyValuePair<string, Mesh> part in pb.Parts)
+            {
+                GameObject g = new GameObject(part.Key);
+                g.transform.SetParent(parent, false);
+                g.AddComponent<MeshFilter>().sharedMesh = part.Value;
+                MeshRenderer mr = g.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = MegaKit.Mat(part.Key);
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                chunk.Near.Add(mr);
+                if (!chunk.HasBounds) { chunk.Bounds = mr.bounds; chunk.HasBounds = true; } else chunk.Bounds.Encapsulate(mr.bounds);
+            }
+        }
+
         private bool NearRoad(float x, float z, float margin)
         {
             float m2 = margin * margin;
@@ -1515,6 +1641,45 @@ namespace Weitian.Unity
                 float px = s.x + dx * t - x, pz = s.y + dz * t - z;
                 if (px * px + pz * pz < m2) return true;
             }
+            return false;
+        }
+
+        /// <summary>
+        /// 015 检查：道路中线进入建筑墙体脚印（包围盒去掉 1 m 屋檐，再外扩 0.5 m）的段数与建筑数。0 = 没有道路从建筑底下穿过。
+        /// </summary>
+        public string RoadUnderBuildingReport(out int overlaps)
+        {
+            overlaps = 0;
+            HashSet<int> hitBuildings = new HashSet<int>();
+            foreach (KeyValuePair<int, Vector3> kv in _objectByIndex)
+            {
+                WorldObject o = _world.Objects[kv.Key];
+                Vector3 e = ObjectExtents(o.Kind, o.Id);
+                float ex = Mathf.Max(0.5f, e.x - 1f) + 0.5f, ez = Mathf.Max(0.5f, e.z - 1f) + 0.5f;   // 道路中线离墙至少 0.5 m
+                foreach (Vector4 sg in _roadSegs)
+                {
+                    // 线段与扩大后的矩形相交（按 24 个采样点检查，足够细：段长不超过几米）
+                    for (int t = 0; t <= 24; t++)
+                    {
+                        float u = t / 24f, x = Mathf.Lerp(sg.x, sg.z, u) - kv.Value.x, z = Mathf.Lerp(sg.y, sg.w, u) - kv.Value.y;
+                        if (Mathf.Abs(x) < ex && Mathf.Abs(z) < ez) { overlaps++; hitBuildings.Add(kv.Key); break; }
+                    }
+                }
+            }
+            List<string> names = new List<string>(); foreach (int bi in hitBuildings) names.Add(_world.Objects[bi].Label + " @" + _world.CellX(_world.Objects[bi].Cell) + "," + _world.CellY(_world.Objects[bi].Cell));
+            return "road segments over building walls: " + overlaps + " (buildings " + hitBuildings.Count + (names.Count > 0 ? ": " + string.Join("; ", names.ToArray()) : "") + "), road segments " + _roadSegs.Count;
+        }
+
+        /// <summary>015：点 (x, z) 周围 margin 米内有没有水格（按画出来的岸线：水格向外扩到 shoreT 格）。</summary>
+        private bool NearWater(float x, float z, float margin)
+        {
+            float m = margin + _cs * Mathf.Clamp(0.5f - 6.5f / _cs, 0f, 0.25f) + 0.5f;
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int c = CellAt(new Vector3(x + dx * m, 0f, z + dz * m));
+                    if (c >= 0 && _world.IsWater(c)) return true;
+                }
             return false;
         }
 
@@ -1558,6 +1723,7 @@ namespace Weitian.Unity
             {
                 Vector3 w = pos + rot * new Vector3(lx, 0f, lz);
                 if (NearRoad(w.x, w.z, pc.roadClearance)) return false;
+                if (NearWater(w.x, w.z, 2.5f)) return false;   // 015：不摆进水里
                 if (NearOtherBuilding(w.x, w.z, pos.x, pos.z)) return false;
                 return true;
             };
@@ -1605,7 +1771,10 @@ namespace Weitian.Unity
             }
         }
 
-        /// <summary>踩出的泥土圈的遮罩：每座建筑周围一个边缘不规则的圆（一次算好；季节只改颜色）。</summary>
+        /// <summary>
+        /// 踩出的泥土与道路的遮罩（一次算好；季节只改颜色）。015：边缘不规则（米为单位的低频噪声 + 地面细噪声），由中心向外渐变到草地；
+        /// 道路按线段画进来：中间 roadWidth 全是泥土，两侧 1.3 m 渐变，边缘也按噪声起伏。由（种子，坐标）决定。
+        /// </summary>
         private void BuildDirtMask()
         {
             int pw = _world.Width * PixelsPerCell, ph = _world.Height * PixelsPerCell;
@@ -1614,13 +1783,32 @@ namespace Weitian.Unity
             foreach (Vector4 st in _dirtStamps)
             {
                 float cx = st.x * pxPerM, cy = st.y * pxPerM, r = st.z * pxPerM;
-                int ri = Mathf.CeilToInt(r * 1.3f + 1f);
+                int ri = Mathf.CeilToInt(r * 1.5f + 1f);
                 for (int y = Mathf.Max(0, Mathf.RoundToInt(cy) - ri); y <= Mathf.Min(ph - 1, Mathf.RoundToInt(cy) + ri); y++)
                     for (int x = Mathf.Max(0, Mathf.RoundToInt(cx) - ri); x <= Mathf.Min(pw - 1, Mathf.RoundToInt(cx) + ri); x++)
                     {
+                        float wx = (x + 0.5f) / pxPerM, wz = (y + 0.5f) / pxPerM;
                         float d = Mathf.Sqrt((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy)) / r;
-                        d += _noise[y * pw + x] * 0.55f;
-                        float k = 1f - Smooth(0.45f, 1.0f, d);
+                        d += (ValueNoise(wx / 3.5f, wz / 3.5f, 97) - 0.5f) * 0.7f + _noise[y * pw + x] * 0.35f;
+                        float k = 1f - Smooth(0.35f, 1.05f, d);
+                        int i = y * pw + x;
+                        if (k > _dirtMask[i]) _dirtMask[i] = k;
+                    }
+            }
+            float hw = _cfg.dirtRing.roadWidth * 0.5f;
+            foreach (Vector4 sg in _roadSegs)
+            {
+                float minX = Mathf.Min(sg.x, sg.z) - hw - 2f, maxX = Mathf.Max(sg.x, sg.z) + hw + 2f;
+                float minZ = Mathf.Min(sg.y, sg.w) - hw - 2f, maxZ = Mathf.Max(sg.y, sg.w) + hw + 2f;
+                float dx = sg.z - sg.x, dz = sg.w - sg.y, len2 = Mathf.Max(1e-4f, dx * dx + dz * dz);
+                for (int y = Mathf.Max(0, Mathf.FloorToInt(minZ * pxPerM)); y <= Mathf.Min(ph - 1, Mathf.CeilToInt(maxZ * pxPerM)); y++)
+                    for (int x = Mathf.Max(0, Mathf.FloorToInt(minX * pxPerM)); x <= Mathf.Min(pw - 1, Mathf.CeilToInt(maxX * pxPerM)); x++)
+                    {
+                        float wx = (x + 0.5f) / pxPerM, wz = (y + 0.5f) / pxPerM;
+                        float t = Mathf.Clamp01(((wx - sg.x) * dx + (wz - sg.y) * dz) / len2);
+                        float px = sg.x + dx * t - wx, pz = sg.y + dz * t - wz;
+                        float dist = Mathf.Sqrt(px * px + pz * pz) + (ValueNoise(wx / 2.5f, wz / 2.5f, 99) - 0.5f) * 1.1f;
+                        float k = 1f - Smooth(hw - 0.3f, hw + 1.3f, dist);
                         int i = y * pw + x;
                         if (k > _dirtMask[i]) _dirtMask[i] = k;
                     }

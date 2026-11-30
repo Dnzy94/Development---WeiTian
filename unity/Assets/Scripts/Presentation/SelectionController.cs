@@ -70,6 +70,9 @@ namespace Weitian.Unity
         }
 
         /// <summary>按屏幕坐标（像素，左下为原点）选择。返回是否选中了东西。</summary>
+        /// <summary>015：居民优先点选的深度窗口（米）：居民要在射线第一个命中点之后这么近才优先。</summary>
+        public const float ResidentPriorityDepth = 2.5f;
+
         public bool SelectAtScreen(Vector2 screen)
         {
             Camera cam = Camera.main;
@@ -80,14 +83,17 @@ namespace Weitian.Unity
             Ray ray = cam.ScreenPointToRay(screen);
             if (!Physics.Raycast(ray, out hit, 10000f)) { Clear(); return false; }
             WorldSelectable s = hit.collider.GetComponent<WorldSelectable>();
-            // 015：居民优先：射线先打到建筑或树、但同一条射线后面穿过一个居民时选居民（格距变小后，房屋之间的窄巷里的人常被前面的屋顶挡住一部分）
+            // 015：居民优先（收紧）：射线先打到建筑或树，而同一条射线在命中点之后 ResidentPriorityDepth 米以内穿过一个居民时才选居民
+            // （居民紧贴在屋檐、树冠边缘后面、只露出一部分的情况）。点房屋中心时，房后的居民离命中点远得多，仍然选中房屋。
             if (s == null || s.Kind != WorldSelectable.Target.Resident)
             {
                 float best = float.MaxValue;
                 foreach (RaycastHit h in Physics.RaycastAll(ray, 10000f))
                 {
                     WorldSelectable rs = h.collider.GetComponent<WorldSelectable>();
-                    if (rs != null && rs.Kind == WorldSelectable.Target.Resident && h.distance < best) { best = h.distance; s = rs; }
+                    if (rs == null || rs.Kind != WorldSelectable.Target.Resident) continue;
+                    if (h.distance - hit.distance > ResidentPriorityDepth) continue;
+                    if (h.distance < best) { best = h.distance; s = rs; }
                 }
             }
             if (s == null) { Clear(); return false; }

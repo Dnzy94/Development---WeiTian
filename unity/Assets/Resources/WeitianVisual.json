@@ -5,7 +5,7 @@
         "farSettlementFraction": 0.37,
         "nearHeight": 17.0,
         "pitchFar": 53.13,
-        "pitchNear": 45.0,
+        "pitchNear": 38.0,
         "pitchLowHeight": 12.0,
         "pitchHighHeight": 70.0,
         "maxHeightAt50": 1100.0,
@@ -530,10 +530,10 @@
     "forest": {
         "clearRadiusCells": 2.5,
         "fullDensityAtCells": 7.0,
-        "maxPerCell": 24,
+        "maxPerCell": 60,
         "nearSettlementFactor": 0.3499999940395355,
         "skirtCells": 5,
-        "skirtPerCell": 22
+        "skirtPerCell": 55
     },
     "ui": {
         "fontNames": [
@@ -711,16 +711,18 @@
         "roofGreyShare": 0.15000000596046448
     },
     "props": {
-        "fenceChance": 0.699999988079071,
-        "crateChance": 0.699999988079071,
-        "wagonChance": 0.6000000238418579,
-        "stoneChance": 0.6000000238418579,
+        "fenceChance": 0.9,
+        "crateChance": 0.9,
+        "wagonChance": 0.75,
+        "stoneChance": 0.8,
         "roadClearance": 3.5
     },
     "dirtRing": {
-        "houseRadius": 11.0,
-        "otherRadius": 13.0,
-        "strength": 0.8500000238418579
+        "houseRadius": 7.5,
+        "otherRadius": 9.0,
+        "strength": 0.8500000238418579,
+        "plazaRadius": 6.5,
+        "roadWidth": 3.5
     },
     "glow": {
         "radiusMeters": 34.0,

@@ -376,12 +376,17 @@ namespace Weitian.Unity
                 {
                     GameObject g = GameObject.Find("Resident #" + r.ResidentId);
                     if (g == null || r.AgeBand == Colony.Core.Needs.AgeBand.Child) continue;
-                    o.Append("resident display scale at far view: ").Append(g.transform.localScale.y.ToString("0.00")).Append(" (adult height ").Append((adult * g.transform.localScale.y).ToString("0.00")).Append(" m)\n");
+                    Bounds fb = new Bounds(g.transform.position, Vector3.zero);
+                    foreach (Renderer x in g.GetComponentsInChildren<Renderer>()) fb.Encapsulate(x.bounds);
+                    o.Append("resident display scale at far view: ").Append(g.transform.localScale.y.ToString("0.00")).Append(" (adult height ").Append((fb.max.y - g.transform.position.y).ToString("0.00")).Append(" m)\n");
                     break;
                 }
             }
             o.Append(world.SizeStats());
-            o.Append("road ribbon width 4.5 m; plaza diameter ").Append((46f * world.DisplayScale).ToString("0.0")).Append(" m; field side ").Append(((world.World.CellSizeM - 8f) * world.DisplayScale).ToString("0.0")).Append(" m\n");
+            int ro;
+            o.Append(world.RoadUnderBuildingReport(out ro)).Append('\n');
+            VisualConfig.DirtRing dr = VisualConfig.Load().dirtRing;
+            o.Append("road (painted) width ").Append(dr.roadWidth.ToString("0.0")).Append(" m + 1.3 m soft edge each side; plaza (painted, irregular) diameter about ").Append((dr.plazaRadius * 2.5f).ToString("0.0")).Append(" m; dirt ring radius house ").Append(dr.houseRadius.ToString("0.0")).Append(" m / other ").Append(dr.otherRadius.ToString("0.0")).Append(" m; field side ").Append(((world.World.CellSizeM - 8f) * world.DisplayScale).ToString("0.0")).Append(" m\n");
             foreach (string m in new[] { "Prop_WoodenFence_Single", "Prop_Crate", "Prop_Wagon", "Prop_Brick1", "Prop_Chimney" })
             {
                 MegaKit.Assembly a = new MegaKit.Assembly();

@@ -699,6 +699,17 @@ namespace Weitian.Unity
             residents.TryGetPosition(rid, out rp, out rd);
             yield return SelectWorldPoint(rp + new Vector3(0, 0.9f, 0), 14f);
             Check("U3 select resident", _selection.SelectedResident == rid && _selection.Selected.Contains("Household: " + pop.HouseholdOf(rid)), _selection.Selected);
+            // 015 新增：「拉近」视角下点房屋中心必须选中房屋（居民优先点选不能抢走房屋）；道路不从建筑底下穿过
+            for (int h = 1; h <= 6; h++)
+            {
+                if (GameObject.Find("House (household " + h + ")") == null) continue;
+                yield return SelectWorldPoint(ObjectCenter("House (household " + h + ")"), _renderer.NearViewHeight());
+                if (!_selection.Selected.StartsWith("House\nHousehold " + h)) { Check("015 near view: clicking a house center selects the house", false, "household " + h + ": " + _selection.Selected); break; }
+                if (h == 6) Check("015 near view: clicking a house center selects the house", true, "households 1-6");
+            }
+            int roadOverlaps;
+            string roadReport = _renderer.RoadUnderBuildingReport(out roadOverlaps);
+            Check("015 roads do not pass under buildings", roadOverlaps == 0, roadReport);
             yield return new WaitForSecondsRealtime(0.4f);
             ScreenCapture.CaptureScreenshot(Path.ChangeExtension(_logPath, null) + "-hud-resident.png");
             yield return new WaitForSecondsRealtime(0.4f);
