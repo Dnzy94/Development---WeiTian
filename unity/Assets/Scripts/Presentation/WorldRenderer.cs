@@ -104,6 +104,9 @@ namespace Weitian.Unity
         /// <summary>016：树（Nature MegaKit）。缺素材时为 null 或不可用，回退到 012 的程序树。</summary>
         private TreeSystem _trees;
         private bool _treeShadows = true;
+        private char _treeStyle = 'B';
+        /// <summary>016：当前树的外观方案（A / B / C / D）。</summary>
+        public char TreeStyle { get { return _treeStyle; } }
         public TreeSystem Trees { get { return _trees; } }
         private float TreeHeightMin { get { return _cfg.trees.heightMin; } }
         private float TreeHeightMax { get { return _cfg.trees.heightMax; } }
@@ -236,7 +239,17 @@ namespace Weitian.Unity
             if (_modelsOk) BuildPlazaProps();
             _pendingProps.Clear();
             PrepareSpeciesFields();
-            _trees = new TreeSystem(_root, _cfg.trees.chunkMeters);
+            // 016 树的外观比选：trees.style = A（015 团块树）/ B（016 原样）/ C（调整版）/ D（混合版）；测试用 -weitianTreeStyle X 覆盖
+            string style = string.IsNullOrEmpty(_cfg.trees.style) ? "B" : _cfg.trees.style.ToUpperInvariant();
+            string[] cla = System.Environment.GetCommandLineArgs();
+            for (int ai = 0; ai + 1 < cla.Length; ai++) if (cla[ai] == "-weitianTreeStyle") style = cla[ai + 1].ToUpperInvariant();
+            _treeStyle = style.Length > 0 ? style[0] : 'B';
+            _trees = _treeStyle == 'A' ? null : new TreeSystem(_root, _cfg.trees.chunkMeters);
+            if (_trees != null)
+            {
+            _trees.Style = _treeStyle;
+            _trees.CrownScale = _cfg.trees.crownScale;
+            _trees.BlobMaterial = _foliageMat;
             _trees.NearMeters = _cfg.trees.nearMeters;
             // 016：测试用覆盖（比较性能）：-weitianTreeNear <米>、-weitianTreeShadows 0|1
             string[] cl = System.Environment.GetCommandLineArgs();
@@ -250,6 +263,7 @@ namespace Weitian.Unity
             _trees.PlantMeters = _cfg.trees.plantMeters;
             _trees.BakePitch = _cfg.display.pitchFar;
             if (!_trees.Available) Debug.LogWarning("Nature MegaKit trees unavailable; falling back to procedural trees");
+            }
             BuildTrees();
             BuildDecorForest();
             BuildRoadTufts();

@@ -837,7 +837,9 @@
             1.1,
             0.92
         ],
-        "plantMeters": 28.0
+        "plantMeters": 28.0,
+        "style": "B",
+        "crownScale": 1.4
     },
     "fields": {
         "edgeMeters": 1.0,

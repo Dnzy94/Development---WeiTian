@@ -89,6 +89,16 @@ namespace Weitian.Unity
         public float PlantMeters = 28f;
         public float MaxCrown = 9f;
         public bool Visible = true;
+        /// <summary>
+        /// 016 树的外观比选（trees.style）：'B' = 016 原样；'C' = 调整版（树冠水平放大 CrownScale 倍、绿色降饱和偏中深绿、树干深褐、
+        /// 约 45% 的阔叶树换成针叶树，冬季枯树不超过约三分之一）；'D' = 混合版（近处真模型同 C 的颜色，远处是圆润成片的程序树冠，不烘焙面片）。
+        /// 'A'（015 的团块树）不经过本类，由 WorldRenderer 回退到程序树。
+        /// </summary>
+        public char Style = 'B';
+        public float CrownScale = 1.4f;
+        /// <summary>D 方案远处树冠用的材质（Weitian/Foliage，按顶点色取调色板）。</summary>
+        public Material BlobMaterial;
+        private bool Tuned { get { return Style == 'C' || Style == 'D'; } }
         public float BakePitch = 53.13f;
         public int Count { get { return _count; } }
         public int NearChunks { get; private set; }
@@ -199,9 +209,15 @@ namespace Weitian.Unity
         }
 
         /// <summary>某种树在当前季节用的模型（冬季阔叶树换成同序号的枯树）。</summary>
+        private Kind EffectiveKind(Inst t)
+        {
+            if (Tuned && t.Kind == Kind.Broadleaf && Mathf.Repeat(t.Jitter * 13.7f + t.Pick * 7.3f, 1f) < 0.45f) return Kind.Conifer;
+            return t.Kind;
+        }
+
         private int VariantOf(Inst t)
         {
-            switch (t.Kind)
+            switch (EffectiveKind(t))
             {
                 case Kind.Broadleaf: return _byName[(_winter ? DeadNames : BroadNames)[t.Index % 5]];
                 case Kind.Conifer: return _byName[PineNames[t.Index % 5]];
@@ -219,6 +235,12 @@ namespace Weitian.Unity
             float s = t.Height / v.Height;
             if (t.Kind != Kind.Shrub && !NearOnly(t.Kind) && v.Width * s > MaxCrown) s = MaxCrown / v.Width;
             return s;
+        }
+
+        /// <summary>水平方向的额外放大（C / D：树冠放大让林冠合拢；小植物不放大）。</summary>
+        private float WidthScaleOf(Inst t)
+        {
+            return Tuned && !NearOnly(t.Kind) && t.Kind != Kind.Shrub ? CrownScale : 1f;
         }
 
         // ---------- 登记 ----------
@@ -256,21 +278,35 @@ namespace Weitian.Unity
             {
                 Material m = kv.Value;
                 Color baseC = kv.Key == "Leaf_Pine" ? conifer : kv.Key == "Leaves_TwistedTree" ? shrub : kv.Key == "Grass" ? VisualConfig.C(p.terrace) * 1.05f : _broadA;
-                m.SetColor("_LeafDark", baseC * 0.62f);
-                m.SetColor("_LeafLight", Color.Lerp(baseC * 1.35f, new Color(0.85f, 0.9f, 0.55f), 0.12f));
+                if (Tuned && kv.Key != "Grass")
+                {
+                    // C / D：降饱和、偏中绿到深绿（参考 SS 城市图里的树），顶部只略亮
+                    float gray = baseC.r * 0.3f + baseC.g * 0.59f + baseC.b * 0.11f;
+                    baseC = Color.Lerp(baseC, new Color(gray, gray, gray), 0.3f) * 0.92f;
+                    m.SetColor("_LeafDark", baseC * 0.58f);
+                    m.SetColor("_LeafLight", baseC * 1.08f);
+                }
+                else
+                {
+                    m.SetColor("_LeafDark", baseC * 0.62f);
+                    m.SetColor("_LeafLight", Color.Lerp(baseC * 1.35f, new Color(0.85f, 0.9f, 0.55f), 0.12f));
+                }
                 // 枯树（冬季的落叶阔叶树）树皮贴图偏灰紫：乘暖褐色，免得整片树林发灰
                 Color bark = kv.Key == "Bark_DeadTree" ? new Color(0.95f, 0.78f, 0.62f) : Color.white;
+                if (Tuned) bark = kv.Key == "Bark_DeadTree" ? new Color(0.62f, 0.50f, 0.42f) : new Color(0.42f, 0.32f, 0.25f);   // C / D：树干深褐
                 m.SetColor("_BarkTint", Color.Lerp(bark, bark * new Color(0.9f, 0.92f, 0.95f), p.snow));
                 m.SetFloat("_Snow", snow);
                 m.SetFloat("_SnowMax", 0.6f);
                 m.SetColor("_SnowColor", snowColor);
             }
-            Bake();
+            _palette = p;
+            if (Style != 'D') Bake();
             Rebuild();
         }
 
         private Color _broadA = Color.green, _broadB = Color.green, _coreTint = Color.white;
         private bool _autumn;
+        private VisualConfig.SeasonPalette _palette;
 
         /// <summary>016：秋季阔叶树的叶色（按 Pick 确定性地分到黄、橙、红、黄绿、仍是绿色五档；比例 24 / 24 / 18 / 16 / 18 %）。</summary>
         private static readonly Color[] AutumnColors =
@@ -283,13 +319,15 @@ namespace Weitian.Unity
         /// <summary>每棵树的色调：明暗 ±12%；阔叶树按 Pick 在两种叶色之间取（秋天一橙一黄）；Core 可伐的树另乘 coreTint（略浅，能和装饰树区分）。</summary>
         private Color TintOf(Inst t)
         {
-            float b = 0.88f + 0.24f * t.Jitter;
+            float b = Tuned ? 0.92f + 0.16f * t.Jitter : 0.88f + 0.24f * t.Jitter;
+            if (Tuned && EffectiveKind(t) != Kind.Broadleaf) return new Color(b, b, b, 1f);
             Color c = new Color(b, b, b, 1f);
             bool baseOk = _broadA.r > 0.001f && _broadA.g > 0.001f && _broadA.b > 0.001f;
             if (t.Kind == Kind.Broadleaf && !_winter && baseOk)
             {
                 Color target = _broadA;
                 if (_autumn) { for (int i = 0; i < AutumnCuts.Length; i++) if (t.Pick < AutumnCuts[i]) { target = AutumnColors[i]; break; } }
+                if (_autumn && Tuned) { float gy = target.r * 0.3f + target.g * 0.59f + target.b * 0.11f; target = Color.Lerp(target, new Color(gy, gy, gy), 0.25f) * 0.9f; }
                 else if (t.Pick > 0.5f) target = _broadB;
                 c = new Color(c.r * target.r / _broadA.r, c.g * target.g / _broadA.g, c.b * target.b / _broadA.b, 1f);
             }
@@ -419,6 +457,7 @@ namespace Weitian.Unity
                 List<Color32> cols = new List<Color32>(c.Items.Count * 4);
                 List<int> tris = new List<int>(c.Items.Count * 6);
                 Dictionary<int, Batch> open = new Dictionary<int, Batch>();
+                VisualMeshes.MergedBuilder blobs = Style == 'D' ? new VisualMeshes.MergedBuilder() : null;
                 foreach (Inst t in c.Items)
                 {
                     if (_winter && (t.Kind == Kind.Flower || t.Kind == Kind.Fern || t.Kind == Kind.Grass)) continue;   // 冬季花草不显示（雪地上绿色草丛很突兀）
@@ -429,14 +468,17 @@ namespace Weitian.Unity
                     // 近处：实例化
                     Batch b;
                     if (!open.TryGetValue(vi, out b) || b.Count >= 1023) { b = new Batch { Variant = vi, Mpb = new MaterialPropertyBlock() }; open[vi] = b; c.Batches.Add(b); }
-                    b.M[b.Count] = Matrix4x4.TRS(t.Pos, Quaternion.Euler(0f, t.Yaw, 0f), new Vector3(t.Mirror ? -s : s, s, s));
+                    float ws = WidthScaleOf(t);
+                    b.M[b.Count] = Matrix4x4.TRS(t.Pos, Quaternion.Euler(0f, t.Yaw, 0f), new Vector3((t.Mirror ? -s : s) * ws, s, s * ws));
                     b.P[b.Count] = new Vector4(tint.r, tint.g, tint.b, 1f / (v.Height * s));
                     b.Count++;
-                    Bounds tb = new Bounds(t.Pos + Vector3.up * v.Height * s * 0.5f, new Vector3(v.Width * s, v.Height * s, v.Width * s));
+                    Bounds tb = new Bounds(t.Pos + Vector3.up * v.Height * s * 0.5f, new Vector3(v.Width * s * ws, v.Height * s, v.Width * s * ws));
                     if (!c.HasBounds) { c.Bounds = tb; c.HasBounds = true; } else c.Bounds.Encapsulate(tb);
                     if (NearOnly(t.Kind)) continue;
+                    if (Style == 'D') { AddBlob(blobs, t, v, s, ws); continue; }
                     // 远处：面片
                     Vector4 f = v.Frame * s;
+                    f.x *= ws; f.y *= ws;
                     float r0 = t.Mirror ? -f.y : f.x, r1 = t.Mirror ? -f.x : f.y;
                     float u0 = t.Mirror ? v.Uv.xMax : v.Uv.xMin, u1 = t.Mirror ? v.Uv.xMin : v.Uv.xMax;
                     int i0 = vs.Count;
@@ -460,6 +502,15 @@ namespace Weitian.Unity
                     c.Impostor.shadowCastingMode = ShadowCastingMode.Off;
                     c.Impostor.receiveShadows = false;
                 }
+                if (Style == 'D')
+                {
+                    // D：远处是圆润的程序树冠（Weitian/Foliage 材质），不用面片
+                    if (c.ImpostorMf.sharedMesh != null) Object.Destroy(c.ImpostorMf.sharedMesh);
+                    c.ImpostorMf.sharedMesh = blobs.VertexCount > 0 ? blobs.Build("Tree blobs") : null;
+                    if (BlobMaterial != null) c.Impostor.sharedMaterial = BlobMaterial;
+                    c.State = -1;
+                    continue;
+                }
                 Mesh m = c.ImpostorMf.sharedMesh;
                 if (m == null) { m = new Mesh(); m.name = "Tree impostors"; m.indexFormat = IndexFormat.UInt32; c.ImpostorMf.sharedMesh = m; }
                 m.Clear();
@@ -472,6 +523,40 @@ namespace Weitian.Unity
             }
             _built = true;
         }
+
+        /// <summary>
+        /// D 方案的远景树冠：阔叶 = 圆润的椭球（中心在 0.62 树高，半径 = 冠径一半），针叶 = 两层圆锥（10 边），
+        /// 冬季的落叶阔叶树 = 小而淡的枯树色团（不画乱枝）。顶点色 = 调色板序号 + 明暗（Weitian/Foliage），颜色随季节换。
+        /// </summary>
+        private void AddBlob(VisualMeshes.MergedBuilder b, Inst t, Variant v, float s, float ws)
+        {
+            Kind k = EffectiveKind(t);
+            float h = v.Height * s, r = v.Width * s * ws * 0.5f;
+            float j = 0.25f + 0.6f * t.Jitter;
+            if (k == Kind.Conifer)
+            {
+                b.Tint = VisualMeshes.FoliageTint(PalConifer, j, 1f);
+                b.AddCone(t.Pos + Vector3.up * h * 0.12f, r * 1.0f, h * 0.55f, 10, t.Pick);
+                b.AddCone(t.Pos + Vector3.up * h * 0.42f, r * 0.72f, h * 0.58f, 10, t.Pick + 0.5f);
+            }
+            else if (k == Kind.Shrub)
+            {
+                b.Tint = VisualMeshes.FoliageTint(PalShrub, j, 0.9f);
+                b.AddEllipsoid(t.Pos + Vector3.up * h * 0.45f, new Vector3(r, h * 0.5f, r), t.Pick, 0.3f);
+            }
+            else if (k == Kind.Dead || _winter)
+            {
+                b.Tint = VisualMeshes.FoliageTint(PalDead, j, 0.8f);
+                b.AddEllipsoid(t.Pos + Vector3.up * h * 0.6f, new Vector3(r * 0.55f, h * 0.3f, r * 0.55f), t.Pick, 0.2f);
+            }
+            else
+            {
+                b.Tint = VisualMeshes.FoliageTint(t.Pick > 0.5f ? PalBroadB : PalBroadA, j, 0.45f);
+                b.AddEllipsoid(t.Pos + Vector3.up * h * 0.62f, new Vector3(r, h * 0.36f, r), t.Pick, 0.35f);
+            }
+        }
+
+        private const int PalBroadA = 0, PalBroadB = 1, PalConifer = 2, PalShrub = 3, PalDead = 4;
 
         // ---------- 每帧 ----------
 

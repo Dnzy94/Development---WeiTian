@@ -214,7 +214,10 @@ namespace Weitian.Unity
         {
             public float heightMin = 12f, heightMax = 16f, maxCrown = 9f;
             public float nearMeters = 40f, chunkMeters = 32f;
-            public float plantMeters = 28f;   // 016：草丛、花丛、蕨类、石块只在这个距离内画（不投影）
+            public float plantMeters = 28f;
+            /// <summary>016 树的外观比选：A = 015 团块树，B = 016 原样，C = 调整版，D = 混合版（见 TreeSystem.Style）；C / D 的树冠水平放大倍数。</summary>
+            public string style = "B";
+            public float crownScale = 1.4f;   // 016：草丛、花丛、蕨类、石块只在这个距离内画（不投影）
             public float[] coreTint = { 1.08f, 1.10f, 0.92f };
         }
 

@@ -34,6 +34,41 @@ namespace Weitian.Unity
             tris = _icoTris;
         }
 
+        private static Vector3[] _sphere;
+        private static int[] _sphereTris;
+
+        /// <summary>016：细分一次的单位二十面体（42 个顶点、80 个面），给圆润的远景树冠用。</summary>
+        public static void SmoothSphere(out Vector3[] verts, out int[] tris)
+        {
+            if (_sphere == null)
+            {
+                Vector3[] iv; int[] it;
+                Icosahedron(out iv, out it);
+                List<Vector3> v = new List<Vector3>(iv);
+                List<int> t = new List<int>();
+                Dictionary<long, int> mid = new Dictionary<long, int>();
+                System.Func<int, int, int> m = (a, b) =>
+                {
+                    long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+                    int idx;
+                    if (mid.TryGetValue(key, out idx)) return idx;
+                    v.Add(((v[a] + v[b]) * 0.5f).normalized);
+                    mid[key] = v.Count - 1;
+                    return v.Count - 1;
+                };
+                for (int i = 0; i < it.Length; i += 3)
+                {
+                    int a = it[i], b = it[i + 1], c = it[i + 2];
+                    int ab = m(a, b), bc = m(b, c), ca = m(c, a);
+                    t.AddRange(new[] { a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca });
+                }
+                _sphere = v.ToArray();
+                _sphereTris = t.ToArray();
+            }
+            verts = _sphere;
+            tris = _sphereTris;
+        }
+
         private static Mesh _crown;
 
         /// <summary>单棵树冠（给 Core 森林格里可点选的树用）。</summary>
@@ -128,6 +163,29 @@ namespace Weitian.Unity
             public int TriangleCount { get { return _t.Count / 3; } }
 
             private void PadColors() { while (_c.Count < _v.Count) _c.Add(_tint); }
+
+            /// <summary>
+            /// 016：圆润的树冠（细分二十面体的椭球，平滑法线，带一点起伏）。顶点色沿用 Tint（Foliage 着色器：r = 调色板序号），
+            /// g 通道（明暗）按高度由 topLight 加亮：下半部暗、上半部亮，看起来是一团有体积的树冠。
+            /// </summary>
+            public void AddEllipsoid(Vector3 center, Vector3 radii, float phase, float topLight)
+            {
+                Vector3[] sv; int[] st;
+                SmoothSphere(out sv, out st);
+                int s = _v.Count;
+                _useColor = true;
+                PadColors();
+                for (int i = 0; i < sv.Length; i++)
+                {
+                    Vector3 p = sv[i];
+                    float wob = 1f + 0.07f * Mathf.Sin(p.x * 5.1f + phase * 6.28f) * Mathf.Cos(p.z * 4.3f + phase * 3.1f);
+                    _v.Add(center + new Vector3(p.x * radii.x, p.y * radii.y, p.z * radii.z) * wob);
+                    _n.Add(new Vector3(p.x / radii.x, p.y / radii.y, p.z / radii.z).normalized);
+                    float g = Mathf.Clamp01(_tint.g / 255f * (1f - topLight) + topLight * (0.5f + 0.5f * p.y));
+                    _c.Add(new Color32(_tint.r, (byte)Mathf.RoundToInt(g * 255f), _tint.b, 255));
+                }
+                for (int i = 0; i < st.Length; i++) _t.Add(s + st[i]);
+            }
 
             /// <summary>低细节树冠：八面体（6 个顶点、8 个面），用于远处。</summary>
             public void AddCrownLow(Vector3 basePos, float radius, float tall)
