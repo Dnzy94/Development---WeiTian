@@ -278,7 +278,13 @@ namespace Weitian.Unity
             {
                 Material m = kv.Value;
                 Color baseC = kv.Key == "Leaf_Pine" ? conifer : kv.Key == "Leaves_TwistedTree" ? shrub : kv.Key == "Grass" ? VisualConfig.C(p.terrace) * 1.05f : _broadA;
-                if (Tuned && kv.Key != "Grass")
+                if (Style == 'D' && kv.Key != "Grass")
+                {
+                    // D：近处真模型用与远处圆冠同一组颜色（季节调色板原色，不降饱和；明暗范围与 Foliage 着色器相当），拉近时看不出交界
+                    m.SetColor("_LeafDark", baseC * 0.78f);
+                    m.SetColor("_LeafLight", baseC * 1.12f);
+                }
+                else if (Tuned && kv.Key != "Grass")
                 {
                     // C / D：降饱和、偏中绿到深绿（参考 SS 城市图里的树），顶部只略亮
                     float gray = baseC.r * 0.3f + baseC.g * 0.59f + baseC.b * 0.11f;
@@ -319,15 +325,16 @@ namespace Weitian.Unity
         /// <summary>每棵树的色调：明暗 ±12%；阔叶树按 Pick 在两种叶色之间取（秋天一橙一黄）；Core 可伐的树另乘 coreTint（略浅，能和装饰树区分）。</summary>
         private Color TintOf(Inst t)
         {
-            float b = Tuned ? 0.92f + 0.16f * t.Jitter : 0.88f + 0.24f * t.Jitter;
+            float b = Style == 'D' ? 0.90f + 0.24f * t.Jitter : Tuned ? 0.92f + 0.16f * t.Jitter : 0.88f + 0.24f * t.Jitter;
             if (Tuned && EffectiveKind(t) != Kind.Broadleaf) return new Color(b, b, b, 1f);
             Color c = new Color(b, b, b, 1f);
             bool baseOk = _broadA.r > 0.001f && _broadA.g > 0.001f && _broadA.b > 0.001f;
             if (t.Kind == Kind.Broadleaf && !_winter && baseOk)
             {
                 Color target = _broadA;
-                if (_autumn) { for (int i = 0; i < AutumnCuts.Length; i++) if (t.Pick < AutumnCuts[i]) { target = AutumnColors[i]; break; } }
-                if (_autumn && Tuned) { float gy = target.r * 0.3f + target.g * 0.59f + target.b * 0.11f; target = Color.Lerp(target, new Color(gy, gy, gy), 0.25f) * 0.9f; }
+                if (_autumn && Style != 'D') { for (int i = 0; i < AutumnCuts.Length; i++) if (t.Pick < AutumnCuts[i]) { target = AutumnColors[i]; break; } }
+                else if (_autumn && t.Pick > 0.5f) target = _broadB;   // D：与远处圆冠一样，秋天两种叶色按 Pick 取
+                if (_autumn && Style == 'C') { float gy = target.r * 0.3f + target.g * 0.59f + target.b * 0.11f; target = Color.Lerp(target, new Color(gy, gy, gy), 0.25f) * 0.9f; }
                 else if (t.Pick > 0.5f) target = _broadB;
                 c = new Color(c.r * target.r / _broadA.r, c.g * target.g / _broadA.g, c.b * target.b / _broadA.b, 1f);
             }
@@ -535,8 +542,10 @@ namespace Weitian.Unity
             float j = 0.25f + 0.6f * t.Jitter;
             if (k == Kind.Conifer)
             {
-                b.Tint = VisualMeshes.FoliageTint(PalConifer, j, 1f);
+                // 冬季：上层圆锥积雪多、下层少，远看是深绿加白顶（Foliage 着色器按朝上的面积雪）
+                b.Tint = VisualMeshes.FoliageTint(PalConifer, j, 0.7f);
                 b.AddCone(t.Pos + Vector3.up * h * 0.12f, r * 1.0f, h * 0.55f, 10, t.Pick);
+                b.Tint = VisualMeshes.FoliageTint(PalConifer, j, 1f);
                 b.AddCone(t.Pos + Vector3.up * h * 0.42f, r * 0.72f, h * 0.58f, 10, t.Pick + 0.5f);
             }
             else if (k == Kind.Shrub)
@@ -546,8 +555,17 @@ namespace Weitian.Unity
             }
             else if (k == Kind.Dead || _winter)
             {
-                b.Tint = VisualMeshes.FoliageTint(PalDead, j, 0.8f);
-                b.AddEllipsoid(t.Pos + Vector3.up * h * 0.6f, new Vector3(r * 0.55f, h * 0.3f, r * 0.55f), t.Pick, 0.2f);
+                // 冬季的落叶阔叶树 / 枯树：细而稀疏的光秃轮廓（一根树干 + 五根斜向上的枝），冷灰褐，不画实心球
+                b.Tint = VisualMeshes.FoliageTint(PalDead, 0.35f + 0.3f * t.Jitter, 0.25f);
+                Vector3 top = t.Pos + Vector3.up * h * 0.8f;
+                b.AddPrism(t.Pos, top, 0.12f + h * 0.008f, 4);
+                for (int i = 0; i < 5; i++)
+                {
+                    float a = (t.Pick + i / 5f) * Mathf.PI * 2f;
+                    Vector3 dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                    Vector3 from = t.Pos + Vector3.up * h * (0.38f + 0.08f * (i % 3));
+                    b.AddPrism(from, from + dir * r * 0.65f + Vector3.up * h * 0.32f, 0.07f, 3);
+                }
             }
             else
             {

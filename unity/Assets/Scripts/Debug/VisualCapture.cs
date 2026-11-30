@@ -100,9 +100,10 @@ namespace Weitian.Unity
                 Vector3 center = world.CellCenter(world.World.CenterCell);
                 // 015：截图一律用「拉远」「拉近」两个固定视角（docs/U11_SCALE_SPEC.md）
                 // 015 阶段 5：加最远缩放的整图；016：加「树」近景（「拉近」高度，对准离中心最近的 Core 森林格，对照 Aftermath 近景的树）
-                string[] views = { "far", "near", "max", "trees", "village-edge" };
-                float[] heights = { world.FarViewHeight(), world.NearViewHeight(), world.MaxCameraHeight(), 30f, 26f };   // 「树」：30 m 高看林边（17 m 会钻进 12–16 m 高的树冠里）
-                Vector3[] focus = { center, center, center, TreeFocus(world) - new Vector3(0f, 0f, world.CellSize), VillageEdgeFocus(world) };   // 016：village-edge = 房屋与树在同一画面（核对树高约为屋脊 7.9 m 的 1.5–2 倍）
+                string[] views = { "far", "near", "max", "trees", "village-edge", "zoom120", "zoom060", "zoom030" };   // 016：拉近过程（同一位置 120 / 60 / 30 m），看近远交界
+                float[] heights = { world.FarViewHeight(), world.NearViewHeight(), world.MaxCameraHeight(), 30f, 26f, 120f, 60f, 30f };   // 「树」：30 m 高看林边（17 m 会钻进 12–16 m 高的树冠里）
+                Vector3 edgeFocus = VillageEdgeFocus(world);
+                Vector3[] focus = { center, center, center, TreeFocus(world) - new Vector3(0f, 0f, world.CellSize), edgeFocus, edgeFocus, edgeFocus, edgeFocus };   // 016：village-edge = 房屋与树在同一画面（核对树高约为屋脊 7.9 m 的 1.5–2 倍）
                 for (int v = 0; v < views.Length; v++)
                 {
                     if (cam != null) cam.LookAt(focus[v], heights[v]);
