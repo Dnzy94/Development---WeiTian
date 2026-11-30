@@ -1,0 +1,37 @@
+{
+  "grid": { "width": 32, "height": 32, "cell_size_m": 50 },
+  "terrain": {
+    "river_width_cells": 2,
+    "river_x_min": 9,
+    "river_x_max": 20,
+    "meander_momentum_permille": 650,
+    "bed_top_mm": 30000,
+    "bed_drop_mm_per_row": 120,
+    "bank_height_mm": 1500,
+    "floodplain_width_base": 3,
+    "floodplain_width_var": 3,
+    "terrace_width_base": 3,
+    "terrace_width_var": 3,
+    "forest_band_cells": 4,
+    "floodplain_slope_mm": 400,
+    "terrace_scarp_mm": 600,
+    "terrace_slope_mm": 150,
+    "hill_scarp_mm": 400,
+    "hill_slope_mm": 1100,
+    "width_noise_period_rows": 6,
+    "elev_noise_period_cells": 4,
+    "floodplain_noise_mm": 300,
+    "terrace_noise_mm": 250,
+    "hill_noise_mm": 700
+  },
+  "soil": {
+    "noise_period_cells": 4,
+    "weights_permille": {
+      "river":      [0, 0, 1000],
+      "floodplain": [550, 300, 150],
+      "terrace":    [750, 100, 150],
+      "forest":     [600, 100, 300],
+      "hills":      [300, 50, 650]
+    }
+  }
+}

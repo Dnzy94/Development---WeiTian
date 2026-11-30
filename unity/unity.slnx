@@ -1,0 +1,7 @@
+﻿<Solution>
+  <Project Path="Colony.Core.csproj" />
+  <Project Path="Colony.IO.csproj" />
+  <Project Path="Weitian.Unity.csproj" />
+  <Project Path="Colony.Runtime.csproj" />
+  <Project Path="Weitian.Unity.Editor.csproj" />
+</Solution>

@@ -1,0 +1,11 @@
+{
+  "name": "com.colony.runtime",
+  "displayName": "Colony Runtime",
+  "version": "0.1.0",
+  "description": "游戏时间推进与会话（Unity 驱动层的引擎无关部分）。",
+  "unity": "6000.0",
+  "dependencies": {
+    "com.colony.core": "0.1.0",
+    "com.colony.io": "0.1.0"
+  }
+}

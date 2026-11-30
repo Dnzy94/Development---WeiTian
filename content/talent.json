@@ -1,0 +1,11 @@
+{
+  "innate": {
+    "chance_permille": 60,
+    "cap_permille": 80
+  },
+  "effect": {
+    "learn_speed_permille": 1500,
+    "skill_cap": 1000,
+    "teach_permille": 1300
+  }
+}

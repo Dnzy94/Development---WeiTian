@@ -1,0 +1,10 @@
+Library/
+Temp/
+Obj/
+Logs/
+Builds/
+UserSettings/
+*.csproj
+*.sln
+Assets/StreamingAssets/content/
+Assets/StreamingAssets/content.meta

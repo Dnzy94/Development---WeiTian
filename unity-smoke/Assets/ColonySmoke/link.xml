@@ -1,0 +1,5 @@
+<linker>
+  <!-- IL2CPP 代码裁剪：Newtonsoft 通过反射读写 SimConfig / PacingProfile，必须保留这两个程序集 -->
+  <assembly fullname="Colony.Core" preserve="all"/>
+  <assembly fullname="Colony.IO" preserve="all"/>
+</linker>

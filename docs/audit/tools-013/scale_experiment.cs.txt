@@ -1,0 +1,150 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using Colony.Runtime;
+using Colony.Core.Agriculture;
+using Colony.Core.Population;
+using Colony.Core.Spatial;
+using Colony.Core.Workforce;
+
+// 指令 013 阶段 2：地图放大实验（仓库外；只改内容目录的副本：world.json 的格网与河道范围、spatial.json 的中心；不改仓库）
+// 用法：diag013 <W> <H> <outCsv> <seedFrom> <seedTo> <years> <det 0|1>
+class P
+{
+    const string Src = "D:/GameDev/colony-m1-s10/content";
+
+    static string MakeContent(int w, int h, string tag)
+    {
+        string dst = Path.Combine(Path.GetTempPath(), "weitian013_" + tag);
+        if (Directory.Exists(dst)) Directory.Delete(dst, true);
+        Directory.CreateDirectory(dst);
+        foreach (string f in Directory.GetFiles(Src)) File.Copy(f, Path.Combine(dst, Path.GetFileName(f)));
+        foreach (string d in Directory.GetDirectories(Src))
+        {
+            string t = Path.Combine(dst, Path.GetFileName(d));
+            Directory.CreateDirectory(t);
+            foreach (string f in Directory.GetFiles(d)) File.Copy(f, Path.Combine(t, Path.GetFileName(f)));
+        }
+        string wj = File.ReadAllText(Path.Combine(dst, "world.json"));
+        wj = wj.Replace("\"width\": 32, \"height\": 32", "\"width\": " + w + ", \"height\": " + h);
+        int xmin = (int)Math.Round(9 * (double)w / 32), xmax = (int)Math.Round(20 * (double)w / 32);
+        wj = wj.Replace("\"river_x_min\": 9", "\"river_x_min\": " + xmin).Replace("\"river_x_max\": 20", "\"river_x_max\": " + xmax);
+        File.WriteAllText(Path.Combine(dst, "world.json"), wj);
+        string sj = File.ReadAllText(Path.Combine(dst, "spatial.json"));
+        sj = sj.Replace("\"x\": 16,", "\"x\": " + (w / 2) + ",").Replace("\"y\": 16", "\"y\": " + (h / 2));
+        File.WriteAllText(Path.Combine(dst, "spatial.json"), sj);
+        return dst;
+    }
+
+    static void Metrics(GameSession s, int cx, int cy, int w, out double homeCenter, out double commute, out double fieldHome, out double fieldCenter, out int alive, out int workers)
+    {
+        var sp = s.Simulation.Oracle.Get<SpatialOracleView>();
+        var pop = s.Simulation.Oracle.Get<PopulationOracleView>();
+        var wf = s.Simulation.Oracle.Get<WorkforceOracleView>();
+        var ag = s.Simulation.Oracle.Get<AgricultureOracleView>();
+        int center = cy * w + cx;
+        double hs = 0; int hn = 0;
+        for (int h = 1; h <= sp.HouseholdCount; h++) { hs += sp.Distance(sp.HomeCell(h), center); hn++; }
+        homeCenter = hn == 0 ? 0 : hs / hn;
+        double cs = 0; int cn = 0; alive = 0;
+        for (int p = 1; p < pop.NextPersonId; p++)
+        {
+            if (!pop.IsAlive(p)) continue;
+            alive++;
+            int job = pop.JobOf(p);
+            if (job <= 0) continue;
+            cs += wf.DistanceTo(p, job); cn++;
+        }
+        workers = cn;
+        commute = cn == 0 ? 0 : cs / cn;
+        double fh = 0, fc = 0; int fn = 0;
+        for (int f = 0; f < ag.FieldCount; f++)
+        {
+            int cell = ag.FieldCell(f);
+            int owner = ag.FieldOwner(f);
+            if (owner >= 1 && owner <= sp.HouseholdCount) fh += sp.Distance(cell, sp.HomeCell(owner));
+            fc += sp.Distance(cell, center);
+            fn++;
+        }
+        fieldHome = fn == 0 ? 0 : fh / fn;
+        fieldCenter = fn == 0 ? 0 : fc / fn;
+    }
+
+    static void Main(string[] a)
+    {
+        int w = int.Parse(a[0]), h = int.Parse(a[1]);
+        string outCsv = a[2];
+        int s0 = int.Parse(a[3]), s1 = int.Parse(a[4]), years = int.Parse(a[5]);
+        bool det = a[6] == "1";
+        string content = MakeContent(w, h, w + "x" + h);
+        bool header = !File.Exists(outCsv);
+        StringBuilder csv = new StringBuilder();
+        if (header) csv.Append("w,h,cells,seed,years,ctor_ms,run_s,mean_day_ms,p99_day_ms,max_day_ms,gc_mb_after_ctor,gc_mb_end,save_bytes,save_ms,load_ms,hash_end,hash_second_run,deterministic,pop_y1,pop_end,field_count,home_center_y1,home_center_end,commute_y1,commute_end,field_home_y1,field_home_end,field_center_end,status\n");
+        for (ulong seed = (ulong)s0; seed <= (ulong)s1; seed++)
+        {
+            string status = "ok";
+            try
+            {
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                long mem0 = GC.GetTotalMemory(true);
+                Stopwatch sw = Stopwatch.StartNew();
+                GameSession g = new GameSession(content, seed, "normal");
+                double ctor = sw.Elapsed.TotalMilliseconds;
+                long mem1 = GC.GetTotalMemory(true) - mem0;
+                int cx = w / 2, cy = h / 2;
+                int days = years * 360;
+                double[] dm = new double[days];
+                Stopwatch run = Stopwatch.StartNew();
+                double hc1 = 0, cm1 = 0, fh1 = 0, fc1 = 0; int al1 = 0, wk1 = 0;
+                for (int d = 0; d < days; d++)
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    g.StepDays(1);
+                    dm[d] = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+                    if (d == 359) Metrics(g, cx, cy, w, out hc1, out cm1, out fh1, out fc1, out al1, out wk1);
+                }
+                double runS = run.Elapsed.TotalSeconds;
+                long mem2 = GC.GetTotalMemory(true) - mem0;
+                double hc, cm, fh, fc; int al, wk;
+                Metrics(g, cx, cy, w, out hc, out cm, out fh, out fc, out al, out wk);
+                ulong hash = g.StateHash();
+                sw.Restart();
+                byte[] save = g.Save();
+                double saveMs = sw.Elapsed.TotalMilliseconds;
+                GameSession g2 = new GameSession(content, seed, "normal");
+                sw.Restart();
+                g2.Load(save);
+                double loadMs = sw.Elapsed.TotalMilliseconds;
+                if (g2.StateHash() != hash) status = "LOAD_HASH_MISMATCH";
+                double[] sorted = (double[])dm.Clone(); Array.Sort(sorted);
+                double mean = 0; foreach (double x in dm) mean += x; mean /= days;
+                string h2 = "", detOk = "";
+                if (det)
+                {
+                    GameSession g3 = new GameSession(content, seed, "normal");
+                    g3.StepDays(days);
+                    ulong hh = g3.StateHash();
+                    h2 = hh.ToString("X16"); detOk = hh == hash ? "1" : "0";
+                }
+                csv.Append(w).Append(',').Append(h).Append(',').Append(w * h).Append(',').Append(seed).Append(',').Append(years).Append(',')
+                   .Append(ctor.ToString("0.0")).Append(',').Append(runS.ToString("0.00")).Append(',').Append(mean.ToString("0.000")).Append(',')
+                   .Append(sorted[(int)(days * 0.99)].ToString("0.000")).Append(',').Append(sorted[days - 1].ToString("0.000")).Append(',')
+                   .Append((mem1 / 1048576.0).ToString("0.0")).Append(',').Append((mem2 / 1048576.0).ToString("0.0")).Append(',')
+                   .Append(save.Length).Append(',').Append(saveMs.ToString("0.0")).Append(',').Append(loadMs.ToString("0.0")).Append(',')
+                   .Append(hash.ToString("X16")).Append(',').Append(h2).Append(',').Append(detOk).Append(',')
+                   .Append(al1).Append(',').Append(al).Append(',').Append(g.Simulation.Oracle.Get<AgricultureOracleView>().FieldCount).Append(',')
+                   .Append(hc1.ToString("0.00")).Append(',').Append(hc.ToString("0.00")).Append(',').Append(cm1.ToString("0.00")).Append(',').Append(cm.ToString("0.00")).Append(',')
+                   .Append(fh1.ToString("0.00")).Append(',').Append(fh.ToString("0.00")).Append(',').Append(fc.ToString("0.00")).Append(',').Append(status).Append('\n');
+            }
+            catch (Exception e)
+            {
+                csv.Append(w).Append(',').Append(h).Append(',').Append(w * h).Append(',').Append(seed).Append(',').Append(years).Append(",,,,,,,,,,,,,,,,,,,,,,,,EXC: ").Append(e.GetType().Name).Append(' ').Append(e.Message.Replace(',', ';').Replace('\n', ' ')).Append('\n');
+            }
+            File.AppendAllText(outCsv, csv.ToString());
+            csv.Clear();
+        }
+        Console.WriteLine("peakWS_MB " + (Process.GetCurrentProcess().PeakWorkingSet64 / 1048576) + " dims " + w + "x" + h);
+    }
+}

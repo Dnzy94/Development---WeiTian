@@ -1,0 +1,10 @@
+{
+  "name": "com.colony.io",
+  "displayName": "Colony IO",
+  "version": "0.1.0",
+  "description": "内容加载、存档读写与烟雾测试。",
+  "unity": "6000.0",
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.1"
+  }
+}

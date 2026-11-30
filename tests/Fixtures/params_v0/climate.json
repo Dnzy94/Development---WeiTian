@@ -1,0 +1,85 @@
+{
+  "calendar": {
+    "days_per_year": 360,
+    "spinup_years": 1
+  },
+  "temperature": {
+    "monthly_mean_01c": [
+      15,
+      60,
+      105,
+      145,
+      175,
+      190,
+      170,
+      125,
+      75,
+      25,
+      -20,
+      -30
+    ],
+    "noise_period_days": 5,
+    "noise_amp_01c": [
+      90,
+      80,
+      70,
+      60,
+      60,
+      60,
+      60,
+      60,
+      70,
+      80,
+      90,
+      90
+    ]
+  },
+  "tendency": {
+    "warm_range_01c": 20,
+    "wet_range_permille": 300,
+    "shape_rolls": 2,
+    "extreme_fraction_permille": 800,
+    "max_consecutive_extreme": 1
+  },
+  "precipitation": {
+    "noise_period_days": 5,
+    "daily_jitter_weight": 1,
+    "wet_threshold_permille": [
+      560,
+      570,
+      590,
+      600,
+      610,
+      620,
+      610,
+      590,
+      570,
+      560,
+      570,
+      580
+    ],
+    "amount_divisor": 430,
+    "wet_shift_divisor": 10
+  },
+  "forecast": {
+    "elder_noise_sd_novice_mm": 1200,
+    "elder_noise_sd_per_year_mm": 45,
+    "elder_noise_sd_min_mm": 250
+  },
+  "signs": {
+    "lead_days": 3,
+    "heavy_rain_01mm": 200,
+    "strong_melt_01mm": 100,
+    "hard_frost_01c": -100,
+    "detect_permille": [
+      750,
+      800,
+      850
+    ],
+    "false_alarm_permille": [
+      60,
+      50,
+      40
+    ]
+  }
+}

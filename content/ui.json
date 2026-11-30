@@ -1,0 +1,17 @@
+{
+  "hud": {
+    "primary_resources": ["food", "fuel", "timber"]
+  },
+  "warning": {
+    "food_low_days": 20,
+    "fuel_low_days": 15,
+    "population_window_days": 60,
+    "idle_info_permille": 300,
+    "unstaffed_critical": 1,
+    "winter_fuel_per_person": 13,
+    "storage_full_permille": 900
+  },
+  "event_feed": {
+    "max_items": 200
+  }
+}

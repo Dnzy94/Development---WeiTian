@@ -1,0 +1,77 @@
+{
+  "evidence": {
+    "heard_permille": 600,
+    "tradition_permille": 400,
+    "unexposed_permille": 150,
+    "gain_permille": 1500,
+    "sum_cap": 4000
+  },
+  "threshold": {
+    "candidate": 150,
+    "notice": 250,
+    "active": 450,
+    "weaken": 300,
+    "obsolete": 80,
+    "revive": 200
+  },
+  "dynamics": {
+    "rise": 40,
+    "fall": 8,
+    "quiet_unit_days": 120,
+    "contra_step": 60,
+    "revive_gap_days": 90,
+    "dry_unit_days": 90
+  },
+  "community": {
+    "min_households": 2,
+    "cost_permille": 300
+  },
+  "distortion": {
+    "permille": 250,
+    "hardship_high": 400,
+    "hardship_low": 100
+  },
+  "inherit": {
+    "max_per_person": 6,
+    "conf_permille": 600,
+    "emotion_permille": 700,
+    "loss_permille": 700,
+    "min_story_weight": 100
+  },
+  "effect": {
+    "avoid_farming": 120000,
+    "safety_risky": 100000,
+    "storage_cooking": 80000,
+    "seasonal_forestry": 100000,
+    "work_trade": 80000,
+    "season_window_days": 45,
+    "weakened_permille": 500
+  },
+  "cost": {
+    "accept": 40,
+    "revise": 60,
+    "suspend": 50,
+    "reject": 80,
+    "friction_permille": 1000,
+    "uninformed_extra_permille": 500,
+    "type_avoidance": 1000,
+    "type_seasonal": 1000,
+    "type_storage": 1500,
+    "type_safety": 800,
+    "type_work": 1500,
+    "accept_push": 150,
+    "reject_cap": 40
+  },
+  "investigate": {
+    "per_day": 3,
+    "gap_threshold": 200,
+    "gain_events": 250,
+    "gain_memory": 200,
+    "gain_terrain": 300,
+    "gain_environment": 400,
+    "refute": 1,
+    "interview_cost": 10,
+    "danger_threshold": 300,
+    "season_min": 2
+  }
+}

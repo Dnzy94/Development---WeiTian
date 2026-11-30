@@ -1,0 +1,27 @@
+{
+  "school": {
+    "seats": 12
+  },
+  "course": {
+    "min_age_years": 12,
+    "teacher_min_skill": 250
+  },
+  "job1": {
+    "lesson_days": 120
+  },
+  "job2": {
+    "lesson_days": 120
+  },
+  "job3": {
+    "lesson_days": 120
+  },
+  "job4": {
+    "lesson_days": 120
+  },
+  "job5": {
+    "lesson_days": 120
+  },
+  "job6": {
+    "lesson_days": 120
+  }
+}

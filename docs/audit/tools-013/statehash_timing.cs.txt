@@ -1,0 +1,23 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using Colony.Runtime;
+
+// 指令 013（仓库外）：单次 StateHash 的耗时（同一状态连续算 10 次取平均），按地图边长。
+class P
+{
+    static void Main(string[] a)
+    {
+        foreach (string s in a)
+        {
+            int w = int.Parse(s);
+            string content = Path.Combine(Path.GetTempPath(), "weitian013_" + w + "x" + w);
+            GameSession g = new GameSession(content, 2, "normal");
+            g.StepDays(60);
+            g.StateHash();
+            Stopwatch sw = Stopwatch.StartNew();
+            for (int i = 0; i < 10; i++) g.StateHash();
+            Console.WriteLine(w + "x" + w + " cells " + (w * w) + " StateHash_ms " + (sw.Elapsed.TotalMilliseconds / 10).ToString("0.000"));
+        }
+    }
+}

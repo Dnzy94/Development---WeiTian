@@ -1,0 +1,54 @@
+{
+  "birth": {
+    "fertile_min_years": 16,
+    "fertile_max_years": 45,
+    "chance_per_10k": 8,
+    "min_health": 400,
+    "spacing_days": 360,
+    "hardship_cut_permille": 700,
+    "household_max": 10,
+    "newborn_health": 800,
+    "newborn_stamina": 600,
+    "severity": 100,
+    "parent_emotion": 700
+  },
+  "death": {
+    "age_start_years": 60,
+    "age_hazard_per_year_100k": 4,
+    "collapse_health": 100,
+    "collapse_hazard_100k": 150,
+    "severity_threshold": 700,
+    "severity_hazard_per_100": 120,
+    "child_factor_permille": 1500,
+    "elder_factor_permille": 1500,
+    "severity": 600,
+    "memory_emotion": 800,
+    "memory_loss": 900
+  },
+  "labor": {
+    "worker_permille": 1000,
+    "elderly_permille": 400
+  },
+  "outbreak": {
+    "min_onsets": 3,
+    "memory_emotion": 600,
+    "memory_loss": 500
+  },
+  "household": {
+    "hardship_decay_permille": 20,
+    "hardship_death": 250,
+    "hardship_flood": 150,
+    "hardship_outbreak": 100,
+    "orphan_adoption": 1
+  },
+  "flood": {
+    "land_damage": 300
+  },
+  "skill": {
+    "milestone_step": 100,
+    "memory_emotion": 400
+  },
+  "reserve": {
+    "slots": 32
+  }
+}

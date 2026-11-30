@@ -1,0 +1,62 @@
+{
+  "general": {
+    "regen_per_day": 3,
+    "vulnerable_multiplier_permille": 1500,
+    "incapacitated_severity": 300,
+    "sick_pressure_permille_per_sick": 100
+  },
+  "supply": {
+    "food_permille": 1000,
+    "safe_water_permille": 1000,
+    "fuel_permille": 1000
+  },
+  "intestinal": {
+    "base_risk10k": 2,
+    "unsafe_water_risk10k": 300,
+    "flood_risk10k": 100,
+    "crowd_threshold": 4,
+    "crowd_risk10k_per_extra": 5,
+    "onset_severity": 150,
+    "progress_per_day": 40,
+    "recovery_per_day": 30,
+    "drain_permille": 40
+  },
+  "respiratory": {
+    "base_risk10k": 2,
+    "cold_risk10k_per_01c": 2,
+    "fuel_protection_permille": 800,
+    "onset_severity": 120,
+    "progress_per_day": 35,
+    "recovery_per_day": 25,
+    "drain_permille": 30
+  },
+  "wetland": {
+    "warm_threshold_01c": 150,
+    "wet_risk10k_per_cell": 1,
+    "wet_risk10k_cap": 60,
+    "onset_severity": 100,
+    "progress_per_day": 30,
+    "recovery_per_day": 20,
+    "drain_permille": 25
+  },
+  "nutrition": {
+    "risk10k_at_full_deficit": 500,
+    "high_load_permille": 1500,
+    "high_load_multiplier_permille": 1500,
+    "onset_severity": 100,
+    "progress_per_day": 20,
+    "recovery_per_day": 15,
+    "drain_permille": 30
+  },
+  "wound": {
+    "risk10k_worker": 4,
+    "risk10k_other": 1,
+    "infection_rain_01mm": 200,
+    "infected_severity": 400,
+    "infected_drain_permille": 60,
+    "onset_severity": 80,
+    "progress_per_day": 25,
+    "recovery_per_day": 20,
+    "drain_permille": 10
+  }
+}

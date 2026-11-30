@@ -1,0 +1,34 @@
+import csv, math, sys, collections
+rows = list(csv.DictReader(open(sys.argv[1], encoding='utf-8')))
+M = ['final_pop','deaths','food_short_days','fuel_short_days','graduates','books','innovations']
+by = collections.defaultdict(dict)
+for r in rows: by[(r['preset'], r['config'])][int(r['seed'])] = r
+out = []
+for preset in ['normal','hard']:
+    out.append(f'\n### {preset.capitalize()}（30 个种子 × 5 年）\n')
+    out.append('| 配置 | 期末人口 | 死亡 | 缺粮聚落 / 缺粮日 | 缺燃料聚落 / 缺燃料日 | 毕业人数 | 书 | 创新 | 期末教育保护档 / 农业目标 / 手工目标 / 纺织目标 |')
+    out.append('|---|---|---|---|---|---|---|---|---|')
+    for cfg in ['farm','balanced','craft_teach']:
+        d = by[(preset,cfg)]
+        def mean(k): return sum(float(r[k]) for r in d.values())/len(d)
+        def sd(k):
+            m=mean(k); return math.sqrt(sum((float(r[k])-m)**2 for r in d.values())/(len(d)-1))
+        fs = sum(1 for r in d.values() if int(r['food_short_days'])>0)
+        us = sum(1 for r in d.values() if int(r['fuel_short_days'])>0)
+        r0 = next(iter(d.values()))
+        out.append(f"| {cfg} | {mean('final_pop'):.1f} ± {sd('final_pop'):.1f} | {mean('deaths'):.1f} ± {sd('deaths'):.1f} | {fs} / {mean('food_short_days'):.1f} | {us} / {mean('fuel_short_days'):.1f} | {mean('graduates'):.1f} ± {sd('graduates'):.1f} | {mean('books'):.1f} ± {sd('books'):.1f} | {mean('innovations'):.2f} | {r0['edu_level_end']} / {r0['farm_target']} / {r0['craft_target']} / {r0['textile_target']} |")
+    out.append('')
+    out.append('配对差（同一种子，配置 − 均衡）：平均差 ± 标准误；|平均差| > 2 × 标准误 记为"可区分"。\n')
+    out.append('| 指标 | 偏农业 − 均衡 | 可区分 | 偏手工与教学 − 均衡 | 可区分 |')
+    out.append('|---|---|---|---|---|')
+    for k in M:
+        cells=[]
+        for cfg in ['farm','craft_teach']:
+            diffs=[float(by[(preset,cfg)][s][k])-float(by[(preset,'balanced')][s][k]) for s in range(1,31)]
+            m=sum(diffs)/30; v=sum((x-m)**2 for x in diffs)/29; se=math.sqrt(v/30)
+            sig = '是' if abs(m) > 2*se and se>0 else ('完全相同' if se==0 and m==0 else ('是（无方差）' if se==0 else '否'))
+            cells += [f'{m:+.2f} ± {se:.2f}', sig]
+        out.append(f'| {k} | ' + ' | '.join(cells) + ' |')
+    same = sum(1 for s in range(1,31) if len({(by[(preset,c)][s]['final_pop'], by[(preset,c)][s]['deaths']) for c in ['farm','balanced','craft_teach']})==1)
+    out.append(f'\n三种配置下"期末人口与死亡数都完全相同"的种子：{same}/30。')
+print('\n'.join(out))

@@ -1,0 +1,65 @@
+{
+  "center": {
+    "x": 16,
+    "y": 16
+  },
+  "container0": {
+    "dx": -3,
+    "dy": 0
+  },
+  "container1": {
+    "dx": 3,
+    "dy": 0
+  },
+  "container2": {
+    "dx": 0,
+    "dy": -4
+  },
+  "container3": {
+    "dx": 0,
+    "dy": 4
+  },
+  "container4": {
+    "dx": -4,
+    "dy": 4
+  },
+  "container5": {
+    "dx": 0,
+    "dy": 0
+  },
+  "container6": {
+    "dx": 0,
+    "dy": 0
+  },
+  "container7": {
+    "dx": 0,
+    "dy": 0
+  },
+  "work1": {
+    "dx": 0,
+    "dy": 6
+  },
+  "work2": {
+    "dx": -6,
+    "dy": -3
+  },
+  "work3": {
+    "dx": 6,
+    "dy": -3
+  },
+  "work4": {
+    "dx": -1,
+    "dy": 2
+  },
+  "work5": {
+    "dx": 2,
+    "dy": 2
+  },
+  "work6": {
+    "dx": 1,
+    "dy": -2
+  },
+  "match": {
+    "distance_weight": 15000
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "containers": {
+    "count": 5
+  },
+  "container0": {
+    "accept_mask": 2051,
+    "capacity": 6000000,
+    "spoil_factor_permille": 300
+  },
+  "container1": {
+    "accept_mask": 2051,
+    "capacity": 20000000,
+    "spoil_factor_permille": 1000
+  },
+  "container2": {
+    "accept_mask": 4140,
+    "capacity": 3000000,
+    "spoil_factor_permille": 1000
+  },
+  "container3": {
+    "accept_mask": 5656,
+    "capacity": 4000000,
+    "spoil_factor_permille": 1500
+  },
+  "container4": {
+    "accept_mask": 464,
+    "capacity": 2000000,
+    "spoil_factor_permille": 500
+  },
+  "container5": {
+    "accept_mask": 0,
+    "capacity": 0,
+    "spoil_factor_permille": 0
+  },
+  "container6": {
+    "accept_mask": 0,
+    "capacity": 0,
+    "spoil_factor_permille": 0
+  },
+  "container7": {
+    "accept_mask": 0,
+    "capacity": 0,
+    "spoil_factor_permille": 0
+  },
+  "spoil": {
+    "food": 0,
+    "seed": 0,
+    "fuel": 0,
+    "timber": 0,
+    "fiber": 0,
+    "lumber": 0,
+    "cloth": 0,
+    "tools": 0,
+    "clothing": 0,
+    "stone": 0,
+    "clay": 0,
+    "preserved": 0,
+    "brick": 0
+  },
+  "stock": {
+    "stone": 0,
+    "clay": 0,
+    "preserved": 0,
+    "brick": 0
+  }
+}

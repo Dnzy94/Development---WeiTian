@@ -1,0 +1,28 @@
+{
+  "tier1": {
+    "min_skill": 300
+  },
+  "tier2": {
+    "min_skill": 450
+  },
+  "tier3": {
+    "min_skill": 600
+  },
+  "progress": {
+    "threshold_days": 180
+  },
+  "factor": {
+    "talent_permille": 2000,
+    "qualification_permille": 1500,
+    "book_permille": 1250
+  },
+  "roll": {
+    "chance_permille": 300
+  },
+  "effect": {
+    "tier_bonus_permille": 50
+  },
+  "use": {
+    "min_skill": 300
+  }
+}

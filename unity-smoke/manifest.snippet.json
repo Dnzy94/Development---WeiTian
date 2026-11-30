@@ -1,0 +1,5 @@
+{
+  "com.colony.core": "file:../../src/Colony.Core",
+  "com.colony.io": "file:../../src/Colony.IO",
+  "com.unity.nuget.newtonsoft-json": "3.2.1"
+}

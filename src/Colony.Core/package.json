@@ -1,0 +1,7 @@
+{
+  "name": "com.colony.core",
+  "displayName": "Colony Core",
+  "version": "0.1.0",
+  "description": "引擎无关的模拟核心（Simulation Core）。",
+  "unity": "6000.0"
+}

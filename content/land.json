@@ -1,0 +1,66 @@
+{
+  "fertility": {
+    "base_by_soil": [
+      700,
+      600,
+      300
+    ],
+    "bonus_by_class": [
+      0,
+      150,
+      0,
+      -100,
+      -250
+    ],
+    "noise_range": 100
+  },
+  "drainage": {
+    "by_soil_permille": [
+      550,
+      200,
+      850
+    ]
+  },
+  "flood_effect": {
+    "silt_max_depth_mm": 2000,
+    "silt_gain": 40,
+    "scour_depth_mm": 2200,
+    "scour_near_channel_cells": 2,
+    "scour_loss": 60,
+    "veg_damage_days": 5,
+    "veg_damage": 250
+  },
+  "vegetation": {
+    "target_by_class": [
+      0,
+      700,
+      500,
+      900,
+      600
+    ],
+    "season_factor_permille": [
+      700,
+      850,
+      1000,
+      1000,
+      1000,
+      1000,
+      950,
+      850,
+      700,
+      450,
+      300,
+      400
+    ],
+    "approach_permille": 200
+  },
+  "moisture": {
+    "rain_gain_divisor": 7,
+    "et_loss_divisor": 8,
+    "leak_permille_of_drainage": 150,
+    "flood_saturation": 1000
+  },
+  "tags": {
+    "max_per_cell": 4
+  }
+}

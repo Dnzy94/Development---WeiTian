@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Colony.Core/Colony.Core.csproj" />
+    <Project Path="src/Colony.IO/Colony.IO.csproj" />
+    <Project Path="src/Colony.Runtime/Colony.Runtime.csproj" />
+    <Project Path="src/Colony.Harness/Colony.Harness.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Colony.Tests/Colony.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,56 @@
+{
+  "queue": {
+    "cap": 16,
+    "max_batches_per_order": 50,
+    "order_timeout_days": 30
+  },
+  "recipe0": {
+    "labor": 2,
+    "in1_qty": 0,
+    "in2_qty": 0,
+    "out_qty": 10000,
+    "target": 60000
+  },
+  "recipe1": {
+    "labor": 2,
+    "in1_qty": 0,
+    "in2_qty": 0,
+    "out_qty": 10000,
+    "target": 40000
+  },
+  "recipe2": {
+    "labor": 2,
+    "in1_qty": 4000,
+    "in2_qty": 0,
+    "out_qty": 2000,
+    "target": 20000
+  },
+  "recipe3": {
+    "labor": 2,
+    "in1_qty": 4000,
+    "in2_qty": 0,
+    "out_qty": 3000,
+    "target": 15000
+  },
+  "recipe4": {
+    "labor": 1,
+    "in1_qty": 3000,
+    "in2_qty": 0,
+    "out_qty": 4000,
+    "target": 400000
+  },
+  "recipe5": {
+    "labor": 3,
+    "in1_qty": 2000,
+    "in2_qty": 1000,
+    "out_qty": 1000,
+    "target": 5000
+  },
+  "recipe6": {
+    "labor": 2,
+    "in1_qty": 3000,
+    "in2_qty": 0,
+    "out_qty": 1000,
+    "target": 10000
+  }
+}

@@ -1,0 +1,13 @@
+<Project>
+
+  <PropertyGroup>
+    <!--
+      所有 bin/obj 输出集中到仓库根的 artifacts/ 下。
+      原因：Core 与 IO 的源码目录会被 Unity 作为本地包引用，obj/ 里生成的 .cs 文件
+      （AssemblyInfo 等）一旦留在源码目录里，Unity 会把它们当源码编译并报重复定义。
+    -->
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+</Project>

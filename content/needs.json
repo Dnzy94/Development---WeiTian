@@ -1,0 +1,21 @@
+{
+  "bands": {
+    "child_max_years": 15,
+    "elderly_min_years": 55
+  },
+  "food": {
+    "child": 600,
+    "worker": 1000,
+    "elderly": 800
+  },
+  "water": {
+    "child": 3,
+    "worker": 5,
+    "elderly": 4
+  },
+  "warmth": {
+    "cold_threshold_01c": 100,
+    "fuel_milli_per_person_per_01c": 2,
+    "fuel_max_milli_per_person": 400
+  }
+}

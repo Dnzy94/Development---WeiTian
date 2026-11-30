@@ -1,0 +1,11 @@
+{
+  "retention": {
+    "grace_days": 240,
+    "forget_milli_per_day": 50,
+    "specialty_factor_permille": 400,
+    "relearn_permille": 1500
+  },
+  "dual": {
+    "chance_permille": 100
+  }
+}

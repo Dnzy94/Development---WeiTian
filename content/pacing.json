@@ -1,0 +1,6 @@
+{
+  "EarlySecondsPerYear": 840,
+  "MidSecondsPerYear": 1200,
+  "LateSecondsPerYear": 1500,
+  "SpeedMultipliers": [0, 1, 2, 4, 8]
+}

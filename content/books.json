@@ -1,0 +1,21 @@
+{
+  "author": {
+    "min_skill": 600,
+    "min_age_years": 16,
+    "qualification_bonus": 150
+  },
+  "writing": {
+    "days": 60,
+    "share_permille": 200,
+    "min_quality": 300,
+    "improvement": 100
+  },
+  "reading": {
+    "min_age_years": 8,
+    "progress": 4,
+    "cap_skill": 400
+  },
+  "course": {
+    "book_bonus_permille": 250
+  }
+}

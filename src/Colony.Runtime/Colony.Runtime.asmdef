@@ -1,0 +1,17 @@
+{
+  "name": "Colony.Runtime",
+  "rootNamespace": "Colony.Runtime",
+  "references": [
+    "Colony.Core",
+    "Colony.IO"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": true
+}

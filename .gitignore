@@ -1,0 +1,32 @@
+artifacts/
+bin/
+obj/
+.vs/
+*.user
+*.sav
+TestResults/
+
+# Unity 工程（viewer/）自动生成
+viewer/Library/
+viewer/Temp/
+viewer/Logs/
+viewer/UserSettings/
+viewer/obj/
+*.csproj.user
+
+# Unity 可能在本地包源码目录里生成 .meta
+src/**/*.meta
+
+# Unity 工程 unity/ 的自动生成内容
+unity/Library/
+unity/Temp/
+unity/Logs/
+unity/Builds/
+unity/UserSettings/
+unity/obj/
+unity/.vs/
+*.csproj
+*.sln
+
+# 与游戏无关的文件
+XAU_TrendPullback_EA.mq5

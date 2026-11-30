@@ -1,0 +1,42 @@
+{
+  "policy": {
+    "enabled": 1,
+    "intensity": 400,
+    "priority": 3,
+    "cap_permille": 150
+  },
+  "growth": {
+    "skill_cap": 900,
+    "threshold": 100,
+    "work_progress": 12,
+    "teach_progress": 60,
+    "apprentice_progress": 30,
+    "min_gap": 40,
+    "gap_full": 200
+  },
+  "eligibility": {
+    "student_min_years": 6,
+    "apprentice_min_years": 12,
+    "student_max_skill": 600,
+    "teacher_min_skill": 150,
+    "teacher_min_years": 16
+  },
+  "capacity": {
+    "seats_per_teacher": 4,
+    "mentor_slots": 2,
+    "max_learn_distance": 24,
+    "mentor_penalty_permille": 100,
+    "apprentice_efficiency_permille": 300,
+    "crew_min_permille": 500
+  },
+  "match": {
+    "capacity_weight": 200,
+    "teacher_skill_weight": 700,
+    "teacher_stamina_weight": 150,
+    "teacher_health_weight": 150,
+    "teacher_distance_weight": 3000,
+    "teacher_load_weight": 2000,
+    "teacher_priority_weight": 5,
+    "load_decay_permille": 150
+  }
+}

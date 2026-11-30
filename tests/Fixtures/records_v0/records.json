@@ -1,0 +1,35 @@
+{
+  "relationships": {
+    "kin_min": 600,
+    "kin_max": 900,
+    "neighbor_min": 200,
+    "neighbor_max": 500,
+    "friend_chance_permille": 300,
+    "friend_min": 300,
+    "friend_max": 700
+  },
+  "events": {
+    "flood_severity_cells": 10
+  },
+  "memory": {
+    "cap": 24,
+    "firsthand_conf_min": 800,
+    "firsthand_conf_max": 1000,
+    "heard_conf_min": 400,
+    "heard_conf_max": 800,
+    "tradition_conf_min": 200,
+    "tradition_conf_max": 600,
+    "heard_emotion_permille": 500,
+    "emotion_flood": 600,
+    "loss_flood": 0,
+    "emotion_onset": 400,
+    "loss_onset": 300,
+    "emotion_recovery": 200,
+    "loss_recovery": 0,
+    "emotion_grievance": 700,
+    "loss_grievance": 500
+  },
+  "stories": {
+    "cap": 12
+  }
+}

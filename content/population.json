@@ -1,0 +1,21 @@
+{
+  "initial": {
+    "count_min": 20,
+    "count_max": 30,
+    "age_min_years": 0,
+    "age_max_years": 60,
+    "health_min": 600,
+    "health_max": 1000,
+    "stamina_min": 600,
+    "stamina_max": 1000
+  },
+  "household": {
+    "size_min": 2,
+    "size_max": 6
+  },
+  "skills": {
+    "count": 6,
+    "initial_min": 0,
+    "initial_max": 300
+  }
+}

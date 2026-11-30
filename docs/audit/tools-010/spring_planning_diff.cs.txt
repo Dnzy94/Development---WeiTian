@@ -1,0 +1,69 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Colony.Runtime;
+using Colony.Core.Agriculture;
+using Colony.Core.Lifecycle;
+using Colony.Core.Observable;
+using Colony.Core.Population;
+using Colony.Core.Skills;
+using Colony.Core.Storage;
+using Colony.Core.Workforce;
+
+// 指令 010 阶段 5：春季筹划三种岗位配置的区分度（仓库外诊断；只用现有命令；不改参数）
+// 每年春季第 1–7 天提交命令（第 1 天改目标与优先级，之后每天把教育保护档位朝目标挪一级）。
+class P
+{
+    const string C = "D:/GameDev/colony-m1-s10/content";
+    const int Years = 5, Seeds = 30;
+
+    static void Main(string[] argv)
+    {
+        string outDir = argv.Length > 0 ? argv[0] : ".";
+        StringBuilder csv = new StringBuilder("preset,config,seed,final_pop,deaths,food_short_days,fuel_short_days,graduates,books,innovations,edu_level_end,farm_target,craft_target,textile_target\n");
+        foreach (string preset in new[] { "normal", "hard" })
+            foreach (string cfg in new[] { "farm", "balanced", "craft_teach" })
+                for (ulong seed = 1; seed <= Seeds; seed++)
+                {
+                    GameSession s = new GameSession(C, seed, preset);
+                    ManagementController m = new ManagementController(s);
+                    int f0 = m.Target(Job.Farming), c0 = m.Target(Job.Crafting), t0 = m.Target(Job.Textile);
+                    int eduTarget = cfg == "farm" ? m.EducationMaxLevel : cfg == "craft_teach" ? 0 : m.EducationLevel;
+                    StorageOracleView st = s.Simulation.Oracle.Get<StorageOracleView>();
+                    int foodShort = 0, fuelShort = 0;
+                    for (int d = 0; d < Years * 360; d++)
+                    {
+                        int doy = d % 360;
+                        if (doy == 0)
+                        {
+                            if (cfg == "farm")
+                            {
+                                m.SetTarget(Job.Farming, f0 + 2); m.SetTier(Job.Farming, PriorityTier.High);
+                                m.SetTarget(Job.Crafting, Math.Max(0, c0 - 1)); m.SetTarget(Job.Textile, Math.Max(0, t0 - 1));
+                            }
+                            else if (cfg == "craft_teach")
+                            {
+                                m.SetTarget(Job.Farming, Math.Max(1, f0 - 2));
+                                m.SetTarget(Job.Crafting, c0 + 1); m.SetTarget(Job.Textile, t0 + 1);
+                            }
+                        }
+                        if (doy < 7 && cfg != "balanced" && m.EducationLevel != eduTarget) m.ChangeEducationProtection(eduTarget > m.EducationLevel ? 1 : -1);
+                        s.StepDays(1);
+                        if (st.LastDayFlow(ResourceKind.Food, FlowCause.Shortage) > 0) foodShort++;
+                        if (st.LastDayFlow(ResourceKind.Fuel, FlowCause.Shortage) > 0) fuelShort++;
+                    }
+                    var pop = s.Simulation.Oracle.Get<PopulationOracleView>();
+                    var life = s.Simulation.Oracle.Get<LifecycleOracleView>();
+                    var sk = s.Simulation.Oracle.Get<SkillsOracleView>();
+                    var facts = s.Simulation.Player.Get<ObservableFactsPlayerView>();
+                    csv.Append(preset).Append(',').Append(cfg).Append(',').Append(seed).Append(',').Append(pop.AliveCount).Append(',').Append(life.DeathsTotal)
+                       .Append(',').Append(foodShort).Append(',').Append(fuelShort).Append(',').Append(sk.TotalGraduates).Append(',').Append(facts.BookCount).Append(',').Append(facts.InnovationCount)
+                       .Append(',').Append(m.EducationLevel).Append(',').Append(m.Target(Job.Farming)).Append(',').Append(m.Target(Job.Crafting)).Append(',').Append(m.Target(Job.Textile)).Append('\n');
+                    Console.Error.Write(".");
+                }
+        File.WriteAllText(Path.Combine(outDir, "u6-spring-planning-diff.csv"), csv.ToString());
+        Console.WriteLine("ok");
+    }
+}

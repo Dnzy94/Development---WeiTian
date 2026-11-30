@@ -1,0 +1,11 @@
+{
+  "require": {
+    "mentor_work": 1
+  },
+  "quality": {
+    "crowd_decay_permille": 500
+  },
+  "work": {
+    "workshop_assist_permille": 300
+  }
+}

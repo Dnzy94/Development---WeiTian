@@ -1,0 +1,213 @@
+using System.Collections.Generic;
+using Colony.Core.Workforce;
+using Colony.Runtime;
+using UnityEngine;
+
+namespace Weitian.Unity
+{
+    /// <summary>
+    /// U2 居民渲染：一个 Core 在世居民 = 一个低多边形小人（约 1.75 米）。谁存在、年龄、家户、住所、岗位、目的地、状态全部来自 ResidentView（只读 Core）；
+    /// 每个 Core tick 同步一次（出生出现、死亡消失、换岗换目的地）。
+    /// 一天里的位置（住所 → 目的地 → 住所）是**表现层插值**：由运行时的"当天进度"（暂停时冻结）驱动，路线来自 WorldView.Route（避水、确定性），
+    /// 站位用确定性哈希。这些位置不进入 Core，不影响任何模拟结果。
+    /// </summary>
+    public sealed class ResidentRenderer : MonoBehaviour
+    {
+        private RuntimeHost _host;
+        private WorldRenderer _world;
+        private ResidentView _view;
+        private Transform _root;
+        private readonly Dictionary<int, Body> _bodies = new Dictionary<int, Body>();
+        private object _worldSeen;
+
+        private sealed class Body
+        {
+            public GameObject Root;
+            public Renderer Torso;
+            public GameObject Marker;
+            public ResidentStatus Status = (ResidentStatus)(-1);
+            public bool Child;
+            public Vector3[] Path = new Vector3[0];
+            public Vector3 Home;
+            public Vector3 Destination;
+        }
+
+        public ResidentView View { get { return _view; } }
+        public int Count { get { return _bodies.Count; } }
+
+        private void Start()
+        {
+            _host = GetComponent<RuntimeHost>();
+            _world = GetComponent<WorldRenderer>();
+            _root = new GameObject("Residents").transform;
+        }
+
+        private void LateUpdate()
+        {
+            if (_world == null || _world.World == null) return;
+            if (_view == null || !ReferenceEquals(_worldSeen, _world.World))
+            {
+                // 新游戏或读档后世界重搭：居民全部重建
+                foreach (Body b in _bodies.Values) Destroy(b.Root);
+                _bodies.Clear();
+                _view = new ResidentView(_host.Session);
+                _worldSeen = _world.World;
+                Sync();
+            }
+            else
+            {
+                _view.Refresh(); // 视图与 U3 的 SettlementView 共享：按版本号判断有没有新数据
+                if (_view.Version != _synced) Sync();
+            }
+            Animate();
+        }
+
+        /// <summary>按 Core 同步：新居民出现、死去的消失、其余更新状态与路线。</summary>
+        private int _synced = -1;
+
+        private void Sync()
+        {
+            _synced = _view.Version;
+            HashSet<int> alive = new HashSet<int>();
+            foreach (ResidentViewModel r in _view.Residents)
+            {
+                alive.Add(r.ResidentId);
+                Body b;
+                if (!_bodies.TryGetValue(r.ResidentId, out b)) { b = Create(r); _bodies[r.ResidentId] = b; }
+                Apply(b, r);
+            }
+            List<int> gone = new List<int>();
+            foreach (int id in _bodies.Keys) if (!alive.Contains(id)) gone.Add(id);
+            foreach (int id in gone) { Destroy(_bodies[id].Root); _bodies.Remove(id); }
+        }
+
+        private Body Create(ResidentViewModel r)
+        {
+            Body b = new Body();
+            b.Root = new GameObject("Resident #" + r.ResidentId);
+            b.Root.transform.SetParent(_root, false);
+            GameObject torso = PlaceholderWorld.Block(PrimitiveType.Capsule, b.Root.transform, Vector3.zero, new Vector3(0.55f, 1.25f, 0.45f), Color.grey, true);
+            torso.AddComponent<WorldSelectable>().SetResident(r.ResidentId);
+            b.Torso = torso.GetComponent<Renderer>();
+            GameObject head = PlaceholderWorld.Block(PrimitiveType.Sphere, b.Root.transform, new Vector3(0, 1.22f, 0), new Vector3(0.38f, 0.38f, 0.38f), new Color(0.86f, 0.72f, 0.58f), true);
+            head.AddComponent<WorldSelectable>().SetResident(r.ResidentId);
+            return b;
+        }
+
+        private void Apply(Body b, ResidentViewModel r)
+        {
+            if (b.Status != r.Status)
+            {
+                b.Status = r.Status;
+                b.Torso.sharedMaterial = PlaceholderWorld.Colored(StatusColor(r.Status));
+                if (b.Marker != null) { Destroy(b.Marker); b.Marker = null; }
+                if (r.Status == ResidentStatus.Teacher)
+                    b.Marker = PlaceholderWorld.Block(PrimitiveType.Sphere, b.Root.transform, b.Root.transform.position + new Vector3(0, 1.75f, 0), new Vector3(0.22f, 0.22f, 0.22f), new Color(0.95f, 0.80f, 0.20f), false);
+                else if (r.Status == ResidentStatus.Apprentice)
+                    b.Marker = PlaceholderWorld.Block(PrimitiveType.Cube, b.Root.transform, b.Root.transform.position + new Vector3(0, 1.75f, 0), new Vector3(0.2f, 0.2f, 0.2f), new Color(0.20f, 0.80f, 0.80f), false);
+            }
+            b.Child = r.AgeBand == Colony.Core.Needs.AgeBand.Child;
+
+            int dx, dy;
+            _view.StandOffset(r.ResidentId, r.HomeCell, out dx, out dy);
+            b.Home = _world.ObjectPosition(WorldObjectKind.House, r.HouseholdId, r.HomeCell) + new Vector3(dx * 0.02f, 0, dy * 0.02f) + new Vector3(0, 0, -5f);
+            _view.StandOffset(r.ResidentId, r.DestinationCell, out dx, out dy);
+            Vector3 target = r.DestinationCell == r.HomeCell ? b.Home
+                : DestinationAnchor(r) + new Vector3(dx * 0.025f, 0, dy * 0.025f);
+            b.Destination = target;
+            int[] cells = r.DestinationCell == r.HomeCell ? new int[0] : _world.World.Route(r.HomeCell, r.DestinationCell);
+            List<Vector3> path = new List<Vector3> { b.Home };
+            for (int i = 1; i + 1 < cells.Length; i++) path.Add(_world.CellCenter(cells[i]));
+            path.Add(target);
+            b.Path = path.ToArray();
+        }
+
+        private Vector3 DestinationAnchor(ResidentViewModel r)
+        {
+            WorldView w = _world.World;
+            for (int j = 1; j <= Job.Count; j++)
+            {
+                if (_host.Session.Simulation.Player.Get<Colony.Core.Spatial.SpatialPlayerView>().WorkplaceCell(j) == r.DestinationCell)
+                    return _world.ObjectPosition(WorldObjectKind.Workplace, j, r.DestinationCell) + new Vector3(0, 0, -8f);
+            }
+            return _world.CellCenter(r.DestinationCell); // 农田
+        }
+
+        /// <summary>表现层：按当天进度把每个居民放在路线上（暂停时当天进度不变，所以不动）。</summary>
+        private void Animate()
+        {
+            int progress;
+            int phase = ResidentView.Phase(_host.Session.DayFractionPermille, out progress);
+            float lod = Camera.main == null ? 1f : Mathf.Clamp(Camera.main.transform.position.y / 260f, 1f, 6f);
+            foreach (Body b in _bodies.Values)
+            {
+                Vector3 pos;
+                if (b.Path.Length < 2 || phase == 0) pos = b.Home;
+                else if (phase == 2) pos = b.Destination;
+                else pos = Along(b.Path, phase == 1 ? progress : 1000 - progress);
+                b.Root.transform.position = pos;
+                float scale = (b.Child ? 0.65f : 1f) * lod;
+                b.Root.transform.localScale = new Vector3(scale, scale, scale);
+            }
+            MarkSelected(lod);
+        }
+
+        private SelectionController _selection;
+        private GameObject _ring;
+
+        /// <summary>U3：选中的居民脚下画一个扁平的黄色圆盘（纯表现）。</summary>
+        private void MarkSelected(float lod)
+        {
+            if (_selection == null) _selection = GetComponent<SelectionController>();
+            Body b = null;
+            if (_selection != null && _selection.SelectedResident >= 0) _bodies.TryGetValue(_selection.SelectedResident, out b);
+            if (b == null) { if (_ring != null) _ring.SetActive(false); return; }
+            if (_ring == null)
+            {
+                _ring = PlaceholderWorld.Block(PrimitiveType.Cylinder, _root, Vector3.zero, Vector3.one, new Color(0.98f, 0.82f, 0.25f), false);
+                _ring.name = "Selected resident marker";
+            }
+            _ring.SetActive(true);
+            _ring.transform.position = b.Root.transform.position + new Vector3(0, 0.12f, 0); // 居民的根节点在脚下；抬高一点，免得被院落地面盖住
+            _ring.transform.localScale = new Vector3(1.4f * lod, 0.03f, 1.4f * lod);
+        }
+
+        private static Vector3 Along(Vector3[] path, int permille)
+        {
+            float total = 0f;
+            for (int i = 1; i < path.Length; i++) total += Vector3.Distance(path[i - 1], path[i]);
+            float want = total * permille / 1000f;
+            for (int i = 1; i < path.Length; i++)
+            {
+                float seg = Vector3.Distance(path[i - 1], path[i]);
+                if (want <= seg || i == path.Length - 1) return Vector3.Lerp(path[i - 1], path[i], seg <= 0f ? 1f : Mathf.Clamp01(want / seg));
+                want -= seg;
+            }
+            return path[path.Length - 1];
+        }
+
+        public static Color StatusColor(ResidentStatus s)
+        {
+            switch (s)
+            {
+                case ResidentStatus.Working: return new Color(0.85f, 0.45f, 0.20f);
+                case ResidentStatus.Idle: return new Color(0.55f, 0.55f, 0.55f);
+                case ResidentStatus.Teacher: return new Color(0.55f, 0.30f, 0.65f);
+                case ResidentStatus.Apprentice: return new Color(0.20f, 0.60f, 0.60f);
+                case ResidentStatus.Student: return new Color(0.25f, 0.45f, 0.80f);
+                case ResidentStatus.Child: return new Color(0.90f, 0.80f, 0.40f);
+                default: return new Color(0.75f, 0.75f, 0.70f);
+            }
+        }
+
+        /// <summary>某居民当前的视觉位置（自检与点选用）。</summary>
+        public bool TryGetPosition(int residentId, out Vector3 position, out Vector3 destination)
+        {
+            Body b;
+            if (!_bodies.TryGetValue(residentId, out b)) { position = destination = Vector3.zero; return false; }
+            position = b.Root.transform.position;
+            destination = b.Destination;
+            return true;
+        }
+    }
+}

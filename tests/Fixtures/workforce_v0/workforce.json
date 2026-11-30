@@ -1,0 +1,47 @@
+{
+  "job1": {
+    "default_quota": 6,
+    "default_priority": 1,
+    "min_skill": 0
+  },
+  "job2": {
+    "default_quota": 3,
+    "default_priority": 3,
+    "min_skill": 0
+  },
+  "job3": {
+    "default_quota": 2,
+    "default_priority": 6,
+    "min_skill": 0
+  },
+  "job4": {
+    "default_quota": 2,
+    "default_priority": 4,
+    "min_skill": 0
+  },
+  "job5": {
+    "default_quota": 2,
+    "default_priority": 5,
+    "min_skill": 0
+  },
+  "job6": {
+    "default_quota": 1,
+    "default_priority": 2,
+    "min_skill": 0
+  },
+  "fit": {
+    "min_health": 400,
+    "min_stamina": 300,
+    "max_sick_severity": 0
+  },
+  "care": {
+    "load_permille": 2000,
+    "reserve": 1
+  },
+  "match": {
+    "max_moves_per_day": 8,
+    "skill_weight": 700,
+    "stamina_weight": 150,
+    "health_weight": 150
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "snow": { "snow_below_01c": 0, "degree_day_01mm_per_c": 30, "rain_on_snow_permille": 100 },
+  "runoff": {
+    "soil_capacity_01mm": 2500,
+    "runoff_min_permille": 100,
+    "runoff_max_permille": 800,
+    "soil_leak_permille": 20,
+    "et_coefficient": 15
+  },
+  "reservoirs": { "quick_k_permille": 300, "base_k_permille": 30 },
+  "rating": {
+    "q_01mm_per_day": [0, 20, 60, 120, 200, 320, 500],
+    "stage_mm":       [300, 700, 1100, 1500, 2300, 3200, 4400]
+  },
+  "flood": {
+    "bankfull_mm": 1500,
+    "ordinary_max_stage_mm": 2500,
+    "serious_max_stage_mm": 3500,
+    "spring_days": 90
+  },
+  "ground": { "drain_mm_per_day": [120, 40, 300] }
+}

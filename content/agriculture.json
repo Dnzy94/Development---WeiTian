@@ -1,0 +1,55 @@
+{
+  "fields": {
+    "count": 32,
+    "initial_rest": 800,
+    "min_sow_rest": 400,
+    "idle_recovery_per_day": 3
+  },
+  "labor": {
+    "actions_per_worker": 2
+  },
+  "yield": {
+    "fert_floor": 300,
+    "dry_moisture": 250,
+    "drought_penalty_per_day": 6,
+    "flood_penalty_per_day": 15,
+    "late_penalty_per_day": 20,
+    "repeat_penalty": 200,
+    "max_ripe_wait_days": 30
+  },
+  "crop0": {
+    "sow_start_doy": 60,
+    "sow_end_doy": 110,
+    "growth_days": 150,
+    "min_grow_temp_01c": 80,
+    "frost_kill_01c": -20,
+    "flood_kill_depth_mm": 300,
+    "base_yield": 600000,
+    "seed_per_field": 20000,
+    "seed_share_permille": 100,
+    "depletion_permille": 250
+  },
+  "crop1": {
+    "sow_start_doy": 100,
+    "sow_end_doy": 160,
+    "growth_days": 100,
+    "min_grow_temp_01c": 100,
+    "frost_kill_01c": -10,
+    "flood_kill_depth_mm": 200,
+    "base_yield": 300000,
+    "seed_per_field": 15000,
+    "seed_share_permille": 100,
+    "depletion_permille": -150
+  },
+  "stock": {
+    "food": 7500000,
+    "seed": 800000,
+    "fuel": 200000,
+    "timber": 20000,
+    "fiber": 0,
+    "lumber": 0,
+    "cloth": 0,
+    "tools": 0,
+    "clothing": 0
+  }
+}
