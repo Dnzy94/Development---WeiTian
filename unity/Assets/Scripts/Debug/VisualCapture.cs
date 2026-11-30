@@ -99,14 +99,17 @@ namespace Weitian.Unity
                 for (int f = 0; f < 15; f++) yield return null;
                 Vector3 center = world.CellCenter(world.World.CenterCell);
                 // 015：截图一律用「拉远」「拉近」两个固定视角（docs/U11_SCALE_SPEC.md）
-                string[] views = { "far", "near", "max" };   // 015 阶段 5：加最远缩放的整图
-                float[] heights = { world.FarViewHeight(), world.NearViewHeight(), world.MaxCameraHeight() };
+                // 015 阶段 5：加最远缩放的整图；016：加「树」近景（「拉近」高度，对准离中心最近的 Core 森林格，对照 Aftermath 近景的树）
+                string[] views = { "far", "near", "max", "trees" };
+                float[] heights = { world.FarViewHeight(), world.NearViewHeight(), world.MaxCameraHeight(), 30f };   // 「树」：30 m 高看林边（17 m 会钻进 12–16 m 高的树冠里）
+                Vector3[] focus = { center, center, center, TreeFocus(world) - new Vector3(0f, 0f, world.CellSize) };
                 for (int v = 0; v < views.Length; v++)
                 {
-                    if (cam != null) cam.LookAt(center, heights[v]);
+                    if (cam != null) cam.LookAt(focus[v], heights[v]);
                     for (int f = 0; f < 20; f++) yield return null;
                     yield return new WaitForSecondsRealtime(0.5f);
-                    if (cam != null) perf.Append(names[s]).Append(' ').Append(views[v]).Append(" camera height ").Append(cam.Height.ToString("0.0")).Append(" m, pitch ").Append(cam.Pitch.ToString("0.0")).Append(" deg, metersPerCell ").Append(world.CellSize.ToString("0.#")).Append('\n');
+                    if (cam != null) perf.Append(names[s]).Append(' ').Append(views[v]).Append(" camera height ").Append(cam.Height.ToString("0.0")).Append(" m, pitch ").Append(cam.Pitch.ToString("0.0")).Append(" deg, metersPerCell ").Append(world.CellSize.ToString("0.#"))
+                        .Append(", fov ").Append(Camera.main.fieldOfView.ToString("0.0")).Append(", aspect ").Append(Camera.main.aspect.ToString("0.000")).Append(", ortho ").Append(Camera.main.orthographic).Append(", P00 ").Append(Camera.main.projectionMatrix.m00.ToString("0.000")).Append(", cameras ").Append(Camera.allCamerasCount).Append('\n');
                     // 帧率：固定视角、暂停，5 秒
                     float t0 = Time.realtimeSinceStartup, worst = 0f;
                     int frames = 0;
@@ -114,7 +117,7 @@ namespace Weitian.Unity
                     float elapsed = Time.realtimeSinceStartup - t0;
                     perf.Append(names[s]).Append(' ').Append(views[v]).Append(" [").Append(world.LodSummary).Append(", smoke ").Append(world.SmokeOn ? "on" : "off").Append("]").Append(' ').Append(res).Append(" avgFPS ").Append((frames / elapsed).ToString("0.0"))
                         .Append(" minFPS ").Append((worst > 0 ? 1f / worst : 0f).ToString("0.0")).Append('\n');
-                    ScreenCapture.CaptureScreenshot(Path.Combine(_dir, _tag + "-" + names[s] + "-" + views[v] + "-" + res + ".png"));
+                    yield return Shot(Path.Combine(_dir, _tag + "-" + names[s] + "-" + views[v] + "-" + res + ".png"));
                     yield return new WaitForSecondsRealtime(0.6f);
                     done++;
                 }
@@ -123,6 +126,32 @@ namespace Weitian.Unity
             File.WriteAllText(Path.Combine(_dir, _tag + "-perf-" + res + ".txt"), perf.ToString());
             yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit(0);
+        }
+
+        /// <summary>
+        /// 016：同步截图。等到这一帧画完（WaitForEndOfFrame），读出屏幕、立刻写 PNG。
+        /// ScreenCapture.CaptureScreenshot 是异步写文件的，帧时间不稳时会拍到别的视角（016 阶段 2 实际遇到过）。
+        /// </summary>
+        private static IEnumerator Shot(string path)
+        {
+            yield return new WaitForEndOfFrame();
+            Texture2D t = ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(path, t.EncodeToPNG());
+            Destroy(t);
+        }
+
+        /// <summary>016：离聚落中心最近的 Core 森林格的中心（「树」近景的焦点）。</summary>
+        private static Vector3 TreeFocus(WorldRenderer world)
+        {
+            WorldView w = world.World;
+            int center = w.CenterCell, best = center, bestD = int.MaxValue;
+            for (int c = 0; c < w.CellCount; c++)
+            {
+                if (w.TerrainClassAt(c) != Colony.Core.World.TerrainClass.Forest || w.IsWater(c) || w.TreeCount(c) == 0) continue;
+                int d = Math.Abs(w.CellX(c) - w.CellX(center)) + Math.Abs(w.CellY(c) - w.CellY(center));
+                if (d < bestD) { bestD = d; best = c; }
+            }
+            return world.CellCenter(best);
         }
 
         // ---------- 012 性能分解（-weitianPerfBreakdown）----------
@@ -263,7 +292,7 @@ namespace Weitian.Unity
                 if (cam != null) cam.LookAt(center, heights[v]);
                 for (int f = 0; f < 20; f++) yield return null;
                 yield return new WaitForSecondsRealtime(0.5f);
-                ScreenCapture.CaptureScreenshot(Path.Combine(_dir, _tag + "-" + name + "-" + views[v] + "-" + res + ".png"));
+                yield return Shot(Path.Combine(_dir, _tag + "-" + name + "-" + views[v] + "-" + res + ".png"));
                 yield return new WaitForSecondsRealtime(0.6f);
             }
             o.Append(name).Append(": day ").Append(host.Session.Simulation.Tick / host.Session.TicksPerDay).Append(", season ").Append(host.Session.Simulation.Player.Time.Season)
@@ -310,7 +339,7 @@ namespace Weitian.Unity
                     if (cam != null) cam.LookAt(t.Value.Key, t.Value.Value);
                     for (int f = 0; f < 20; f++) yield return null;
                     yield return new WaitForSecondsRealtime(0.4f);
-                    ScreenCapture.CaptureScreenshot(Path.Combine(_dir, _tag + "-close-" + t.Key + "-" + season + "-" + res + ".png"));
+                    yield return Shot(Path.Combine(_dir, _tag + "-close-" + t.Key + "-" + season + "-" + res + ".png"));
                     yield return new WaitForSecondsRealtime(0.6f);
                 }
                 SelectionController sel = GetComponent<SelectionController>();
@@ -320,7 +349,7 @@ namespace Weitian.Unity
                     if (cam != null) cam.LookAt(housePos, 20f);
                     for (int f = 0; f < 20; f++) yield return null;
                     yield return new WaitForSecondsRealtime(0.4f);
-                    ScreenCapture.CaptureScreenshot(Path.Combine(_dir, _tag + "-close-house-selected-" + season + "-" + res + ".png"));
+                    yield return Shot(Path.Combine(_dir, _tag + "-close-house-selected-" + season + "-" + res + ".png"));
                     yield return new WaitForSecondsRealtime(0.6f);
                     sel.Clear();
                 }
@@ -383,6 +412,7 @@ namespace Weitian.Unity
                 }
             }
             o.Append(world.SizeStats());
+            if (world.Trees != null) o.Append("trees available ").Append(world.Trees.Available).Append(", variants ").Append(world.Trees.VariantCount).Append('\n').Append(world.Trees.VariantInfo());
             int ro;
             o.Append(world.RoadUnderBuildingReport(out ro)).Append('\n');
             VisualConfig.DirtRing dr = VisualConfig.Load().dirtRing;

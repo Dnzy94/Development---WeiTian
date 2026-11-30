@@ -34,3 +34,15 @@
 
 - 指令里批准的第二项写作"Game Icons 和 UI Pack"。只下载了 Game Icons；UI Pack 没有下载（本轮界面沿用现有木色面板，用不到）。
 - 没有下载其他任何文件（字体、插件、其他素材包）。资源栏里缺的资源图标由代码程序绘制。
+
+## 4. 016 下载（Danny 批准，DESIGN_IDEAS.md 第 21 节；2026-11-30；全部放在仓库外 `D:\GameDev\_downloads\016\`）
+
+| 素材 | 文件 / 体积 | 授权（包内原文） | 进仓库的部分 |
+|---|---|---|---|
+| Quaternius Stylized Nature MegaKit（Standard 免费版，68/116 个模型） | `Stylized Nature MegaKit[Standard].zip`，104,088,529 字节 | `License_Standard.txt`："CC0 1.0 Universal (CC0 1.0) Public Domain Dedication" | 17 个 FBX（CommonTree 1–5、Pine 1–5、DeadTree 1–5、Bush_Common、Bush_Common_Flowers）与 6 张贴图，`unity/Assets/ThirdParty/QuaterniusNature/`（附授权文件） |
+| Quaternius Fantasy Props MegaKit（Standard 免费版，94 个模型） | `Fantasy Props MegaKit[Standard].zip`，150,213,360 字节 | 同上，CC0 1.0 | 阶段 2 还没有用 |
+| Quaternius Ultimate Modular Men（2022 年 2 月，整包免费） | Google Drive 公开文件夹（官网链接）打包，54,497,775 字节 | `License.txt`：CC0 1.0 | 阶段 2 还没有用 |
+| Poly Haven `leafy_grass`、`grass_path_2`、`dirt_aerial_02`（2k 漫反射 + 法线 JPG，6 个文件，MD5 与 API 一致） | 共 20,399,905 字节 | CC0（polyhaven.com/license） | 阶段 2 还没有用 |
+| Noto Sans CJK SC 2.004（`18_NotoSansSC.zip`，只解压 Regular、Bold、LICENSE） | 50,077,940 字节 | SIL OFL 1.1（包内 LICENSE） | 阶段 2 还没有用 |
+
+所有 zip 通过完整性测试，没有绝对路径或 `..` 路径；没有运行包内任何文件。免费版里**没有**水井、木料堆；Ultimate Modular Women 只核对（存在，CC0，10 个角色），没有下载。

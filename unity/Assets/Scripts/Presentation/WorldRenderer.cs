@@ -94,6 +94,12 @@ namespace Weitian.Unity
         public float ScaledHeight(float heightAt50) { return Mathf.Max(8f, heightAt50 * DisplayScale); }
 
         private float _cs = 50f, _k = 1f;
+        /// <summary>016：树（Nature MegaKit）。缺素材时为 null 或不可用，回退到 012 的程序树。</summary>
+        private TreeSystem _trees;
+        private bool _treeShadows = true;
+        public TreeSystem Trees { get { return _trees; } }
+        private float TreeHeightMin { get { return _cfg.trees.heightMin; } }
+        private float TreeHeightMax { get { return _cfg.trees.heightMax; } }
         private Bounds _settlementBounds;
         /// <summary>015：建筑（不含田）的包围盒，画面坐标（米）。</summary>
         public Bounds SettlementBounds { get { return _settlementBounds; } }
@@ -166,6 +172,7 @@ namespace Weitian.Unity
                     : group == "edge" ? n.StartsWith("Edge") : false;
                 if (match) t.gameObject.SetActive(visible);
             }
+            if (_trees != null && (group == "decor" || group == "coretrees")) _trees.Visible = visible;
         }
 
         private void Start()
@@ -217,6 +224,19 @@ namespace Weitian.Unity
             if (_modelsOk) BuildPlazaProps();
             _pendingProps.Clear();
             PrepareSpeciesFields();
+            _trees = new TreeSystem(_root, _cfg.trees.chunkMeters);
+            _trees.NearMeters = _cfg.trees.nearMeters;
+            // 016：测试用覆盖（比较性能）：-weitianTreeNear <米>、-weitianTreeShadows 0|1
+            string[] cl = System.Environment.GetCommandLineArgs();
+            for (int ai = 0; ai + 1 < cl.Length; ai++)
+            {
+                float fv;
+                if (cl[ai] == "-weitianTreeNear" && float.TryParse(cl[ai + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fv)) _trees.NearMeters = fv;
+                if (cl[ai] == "-weitianTreeShadows") _treeShadows = cl[ai + 1] != "0";
+            }
+            _trees.MaxCrown = _cfg.trees.maxCrown;
+            _trees.BakePitch = _cfg.display.pitchFar;
+            if (!_trees.Available) Debug.LogWarning("Nature MegaKit trees unavailable; falling back to procedural trees");
             BuildTrees();
             BuildDecorForest();
             BuildRoadTufts();
@@ -281,6 +301,7 @@ namespace Weitian.Unity
             RenderSettings.fogStartDistance = _cfg.fogStartBase + h * _cfg.fogStartPerHeight;
             RenderSettings.fogEndDistance = _cfg.fogEndBase + h * _cfg.fogEndPerHeight;
             UpdateShadows(h);
+            if (_trees != null) _trees.Draw(main, _shadowsOn && _treeShadows);
             if (main != null) UpdateLod(main.transform.position);
             UpdateSmoke();
         }
@@ -435,6 +456,7 @@ namespace Weitian.Unity
             pal[PalCanopyB] = VisualConfig.C(p.canopyB);
             pal[7] = VisualConfig.C(p.treeFar);
             _foliageMat.SetVectorArray("_Pal", pal);
+            if (_trees != null && _trees.Available) _trees.SetSeason(p, snow, _season == Season.Winter, VisualConfig.C(_cfg.trees.coreTint));
             _foliageMat.SetFloat("_Snow", p.snow > 0 ? Mathf.Clamp01(p.snow * 1.25f) : 0f);
         }
 
@@ -1075,14 +1097,27 @@ namespace Weitian.Unity
                     Vector3 p = new Vector3((_world.CellX(cell) + xp / 1000f) * cs, 0, (_world.CellY(cell) + yp / 1000f) * cs);
                     float h = 7f + _world.Hash(cell, 500 + i, 6);
                     float r = h * 0.36f;
-                    long key = ChunkKey(p.x, p.z);
-                    VisualMeshes.MergedBuilder[] b;
-                    if (!sets.TryGetValue(key, out b)) { b = new[] { new VisualMeshes.MergedBuilder(), new VisualMeshes.MergedBuilder(), new VisualMeshes.MergedBuilder() }; sets[key] = b; }
-                    b[0].AddCrown(p + new Vector3(0, h * 0.30f, 0), r, 1.1f, 0f);       // 完整树冠（与 011 相同的形状）
-                    b[1].AddPrism(p, p + new Vector3(0, h * 0.45f, 0), 0.35f, 5);       // 树干
-                    b[2].AddCrownLow(p + new Vector3(0, h * 0.30f, 0), r, 1.1f);         // 低细节树冠
-                    _shadowStamps.Add(new Vector4(p.x, p.z, h * 0.30f + r * 1.1f, r));
-                    Stat("core tree (clickable)", h * 0.30f + r * 2.2f, r * 2f);
+                    if (_trees != null && _trees.Available)
+                    {
+                        // 016：Nature MegaKit 的阔叶树，高 12–16 m（012 起的 7–13 m 档位线性换算），冠径不超过 9 m
+                        float H = TreeHeightMin + (h - 7f) / 6f * (TreeHeightMax - TreeHeightMin);
+                        int idx = (int)(Hash01(cell, 500 + i, 401) * 5f);
+                        _trees.Add(TreeSystem.Kind.Broadleaf, idx, p, H, Hash01(cell, i, 403) * 360f, Hash01(cell, i, 405), Hash01(cell, i, 407), true, Hash01(cell, i, 409) < 0.5f);
+                        Vector2 sz = _trees.SizeOf(TreeSystem.Kind.Broadleaf, idx, H);
+                        _shadowStamps.Add(new Vector4(p.x, p.z, sz.x * 0.6f, sz.y * 0.5f));
+                        Stat("core tree (clickable)", sz.x, sz.y);
+                    }
+                    else
+                    {
+                        long key = ChunkKey(p.x, p.z);
+                        VisualMeshes.MergedBuilder[] b;
+                        if (!sets.TryGetValue(key, out b)) { b = new[] { new VisualMeshes.MergedBuilder(), new VisualMeshes.MergedBuilder(), new VisualMeshes.MergedBuilder() }; sets[key] = b; }
+                        b[0].AddCrown(p + new Vector3(0, h * 0.30f, 0), r, 1.1f, 0f);       // 完整树冠（与 011 相同的形状）
+                        b[1].AddPrism(p, p + new Vector3(0, h * 0.45f, 0), 0.35f, 5);       // 树干
+                        b[2].AddCrownLow(p + new Vector3(0, h * 0.30f, 0), r, 1.1f);         // 低细节树冠
+                        _shadowStamps.Add(new Vector4(p.x, p.z, h * 0.30f + r * 1.1f, r));
+                        Stat("core tree (clickable)", h * 0.30f + r * 2.2f, r * 2f);
+                    }
                     // 点选用的碰撞体（不渲染），位置、大小与 011 相同
                     GameObject c = new GameObject("Tree");
                     c.transform.SetParent(trees, false);
@@ -1222,7 +1257,7 @@ namespace Weitian.Unity
                         float k = Mathf.Clamp01((d - f.clearRadiusCells) / Mathf.Max(1f, f.fullDensityAtCells - f.clearRadiusCells));
                         nearSettlement = near.Contains(cell);
                         if (nearSettlement) k *= f.nearSettlementFactor;
-                        float veg = 0.6f + 0.4f * _world.VegetationAt(cell) / 1000f;
+                        float veg = 0.85f + 0.15f * _world.VegetationAt(cell) / 1000f;   // 016：0.6 + 0.4 → 0.85 + 0.15（低植被的丘陵格也要有树，远景不露大片灰地）
                         n = AreaCount(f.maxPerCell * k * veg * (0.75f + 0.5f * Hash01(x, y, 41)), area, x, y);
                     }
                     else n = AreaCount(f.skirtPerCell * (0.8f + 0.4f * Hash01(x, y, 43)), area, x, y);
@@ -1238,6 +1273,24 @@ namespace Weitian.Unity
                         {
                             float rr = sp == 0 ? size : sp == 1 ? (size * 3f + 0.5f) * 0.3f : sp == 2 ? size * 0.42f : 1f;
                             if (NearRoad(px, pz, rr + 2f) || NearAnyBuilding(px, pz, rr)) continue;
+                        }
+                        if (_trees != null && _trees.Available)
+                        {
+                            // 016：Nature MegaKit 模型。高度：阔叶 / 针叶 12–16 m，枯树 9–13 m，灌木 1.6–2.4 m（size 是 2.5–4.5 的确定性随机数）
+                            float t01 = (size - 2.5f) / 2f;
+                            TreeSystem.Kind kind = sp == 0 ? TreeSystem.Kind.Broadleaf : sp == 1 ? TreeSystem.Kind.Conifer : sp == 2 ? TreeSystem.Kind.Shrub : TreeSystem.Kind.Dead;
+                            float H = sp == 2 ? 1.6f + 0.8f * t01 : sp == 3 ? 9f + 4f * t01 : TreeHeightMin + (TreeHeightMax - TreeHeightMin) * t01;
+                            int idx = (int)(Hash01(x * 64 + i, y * 64 - i, 411) * 5f);
+                            _trees.Add(kind, idx, new Vector3(px, 0f, pz), H, Hash01(x + i, y, 413) * 360f, jitter, Hash01(x, y + i * 3, 415), false, Hash01(x - i, y + i, 417) < 0.5f);
+                            if (inside)
+                            {
+                                Vector2 sz = _trees.SizeOf(kind, idx, H);
+                                Stat(sp == 0 ? "decor broadleaf" : sp == 1 ? "decor conifer" : sp == 2 ? "decor shrub" : "decor dead", sz.x, sz.y);
+                                _shadowStamps.Add(new Vector4(px, pz, sz.x * (sp == 1 ? 0.45f : 0.6f), sz.y * 0.5f));
+                            }
+                            _speciesCounts[sp]++;
+                            _decorTreeCount++;
+                            continue;
                         }
                         if (inside)
                         {

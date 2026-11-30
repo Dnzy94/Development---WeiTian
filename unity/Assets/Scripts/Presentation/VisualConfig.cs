@@ -198,6 +198,21 @@ namespace Weitian.Unity
         }
 
         public GroundDetail groundDetail = new GroundDetail();
+
+        /// <summary>
+        /// 016 树（Quaternius Stylized Nature MegaKit，Provisional）：阔叶 / 针叶树高 heightMin–heightMax 米（民居屋脊 7.9 m 的约 1.5–2 倍），
+        /// 冠径不超过 maxCrown 米；离相机 nearMeters 米以内的区块画真模型（实例化），更远的画烘焙面片；区块边长 chunkMeters 米；
+        /// Core 可伐的树颜色另乘 coreTint（略浅偏暖，与装饰树区分）。
+        /// </summary>
+        [Serializable]
+        public sealed class Trees
+        {
+            public float heightMin = 12f, heightMax = 16f, maxCrown = 9f;
+            public float nearMeters = 40f, chunkMeters = 32f;
+            public float[] coreTint = { 1.08f, 1.10f, 0.92f };
+        }
+
+        public Trees trees = new Trees();
         /// <summary>012 不同建筑类型的屋顶色（远景区分）：仓库、作坊、田屋、林场。</summary>
         public float[] roofStorage = { 0.34f, 0.37f, 0.42f };
         public float[] roofWorkshop = { 0.47f, 0.19f, 0.13f };
