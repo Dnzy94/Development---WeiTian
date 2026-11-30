@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Core：纯 C#，零第三方依赖，零引擎依赖。
+    语言版本不显式指定：SDK 对 netstandard2.1 的默认值是 C# 8，
+    它是 Unity 6 所支持语言版本的子集。是否提升以 M0 的 Unity 烟雾测试结果为准（见 docs/adr/0002）。
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Colony.Core</AssemblyName>
+    <RootNamespace>Colony.Core</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+</Project>

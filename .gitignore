@@ -25,8 +25,8 @@ unity/Builds/
 unity/UserSettings/
 unity/obj/
 unity/.vs/
-*.csproj
-*.sln
+unity/*.csproj
+unity/*.sln
 
 # 与游戏无关的文件
 XAU_TrendPullback_EA.mq5

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runtime 适配层（U0）：游戏时间推进（暂停 / ×1 / ×2 / ×5 / ×10）、会话、存读档、调试摘要。
+       与 Core、IO 同样是 netstandard2.1，不引用任何 Unity API；Unity 只调用它。 -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Colony.Runtime</AssemblyName>
+    <RootNamespace>Colony.Runtime</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Colony.Core\Colony.Core.csproj" />
+    <ProjectReference Include="..\Colony.IO\Colony.IO.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Harness：命令行。无头运行、验证、回放。M0 只有三个命令：run / verify / replay。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>colony</AssemblyName>
+    <RootNamespace>Colony.Harness</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Colony.Core\Colony.Core.csproj" />
+    <ProjectReference Include="..\Colony.IO\Colony.IO.csproj" />
+    <!-- U5：alpha-audit 的玩家代理走与 Unity 界面相同的路径（SettlementView 看警告、ManagementController 下命令） -->
+    <ProjectReference Include="..\Colony.Runtime\Colony.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>
