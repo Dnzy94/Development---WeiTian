@@ -101,7 +101,7 @@ namespace Weitian.Unity
         {
             public int maxChimneys = 48;
             public int puffsPerChimney = 7;
-            public float rise = 15f, size = 1.25f, period = 8f, drift = 5f;
+            public float rise = 10f, size = 0.6f, period = 8f, drift = 5f;   // 015：1.25 → 0.6 m（近景里与 1.8 m 的居民相比太大）
             public float[] color = { 0.76f, 0.75f, 0.74f };
         }
 

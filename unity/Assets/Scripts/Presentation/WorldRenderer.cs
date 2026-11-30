@@ -1920,7 +1920,7 @@ namespace Weitian.Unity
                         long key = ChunkKey(q.x, q.y);
                         VisualMeshes.MergedBuilder mb;
                         if (!sets.TryGetValue(key, out mb)) { mb = new VisualMeshes.MergedBuilder(); sets[key] = mb; }
-                        mb.Tint = VisualMeshes.FoliageTint(PalBroadB, 0.55f + 0.45f * Hash01(qx, qz, 329), 0.9f);   // 015：用较亮的阔叶 B 色，免得像深色石块
+                        mb.Tint = VisualMeshes.FoliageTint(PalShrub, 0.75f + 0.25f * Hash01(qx, qz, 329), 0.9f);   // 015：灌木色偏亮一档（阔叶 B 色秋天是亮黄，像撒了一地金币）
                         mb.AddCrown(new Vector3(q.x, -0.08f, q.y), r, 0.55f, Hash01(qx, qz, 331));
                         _tuftCount++;
                     }

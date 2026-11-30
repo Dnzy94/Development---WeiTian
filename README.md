@@ -105,6 +105,7 @@
   - 图标化顶栏（Kenney Game Icons，CC0，加程序绘制的资源图标），中英文；
   - 构建 +16.4 MB；1920 不锁帧帧率为 012 的 87%–94%；
   - 素材授权见 `docs/ASSET_LICENSES.md`，映射见 `docs/U10_ASSET_MAPPING.md`，进度与"还差什么"见 `docs/U10_PROGRESS.md`。
+- **U11 比例与密度**（指令 015；只改显示层；显示格距 `display.metersPerCell` = 14 m（Core 仍是 50 m / 格）；树冠 5–9 m 并加密、道路与泥土画进地面并绕开建筑、居民 1.8 m、地面近景细节；`dotnet test` 1257/1257，verify PASS；自检 76 项（74 + 2 新增）；StateHash 与 014 相同）：规格见 `docs/U11_SCALE_SPEC.md`，进度、截图对照与"还差什么"见 `docs/U11_PROGRESS.md`。
 - **长期要求（不是已确认设计）**：人员表可增长与家户形成被列为"1500 规模可玩前必须解决"，见 `docs/audit/2026-11-27-scale-locality-education-audit.md` 第九节。
 - M2 到 M5 尚未开始。
 

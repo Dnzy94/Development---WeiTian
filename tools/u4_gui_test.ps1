@@ -31,6 +31,10 @@ public static class W32 {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(ref POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
 }
 "@
 [W32]::SetProcessDPIAware() | Out-Null
@@ -72,28 +76,54 @@ for ($i = 0; $i -lt 100 -and -not (Test-Path (Join-Path $Dir "state.txt")); $i++
 Start-Sleep -Seconds 2
 $proc.Refresh()
 $hwnd = $proc.MainWindowHandle
+# 015 诊断：客户区在屏幕上的位置，与屏幕工作区（不含任务栏）比较
+Add-Type -AssemblyName System.Windows.Forms
+$c0 = New-Object W32+POINT; [W32]::ClientToScreen($hwnd, [ref]$c0) | Out-Null
+$wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$diagWindow = "window client on screen x " + $c0.X + ".." + ($c0.X + $Width) + ", y " + $c0.Y + ".." + ($c0.Y + $Height) + "; screen working area " + $wa.Width + "x" + $wa.Height + " (taskbar below y " + $wa.Bottom + ")" + $(if ($c0.Y + $Height -gt $wa.Bottom) { "; bottom " + ($c0.Y + $Height - $wa.Bottom) + " px of the client are under the taskbar / off-screen" } else { "" })
 
 function Focus { [W32]::ShowWindow($hwnd, 9) | Out-Null; [W32]::SetForegroundWindow($hwnd) | Out-Null; Start-Sleep -Milliseconds 150 }
+# 015 诊断（只记录，不影响任何检查）：每次点击 / 按键前前台窗口是不是游戏、点击的屏幕点落在哪个窗口上、游戏实际收到的鼠标按下次数与焦点。
+# 结果写到 diag.txt；最后一行是汇总。
+$script:diag = New-Object System.Collections.Generic.List[string]
+$script:diag.Add($diagWindow)
+$script:clickLabel = ""
+$script:diagBad = 0
 function Click-At([int]$cx, [int]$cy) {
     Focus
+    $fg = ([W32]::GetForegroundWindow() -eq $hwnd)
     $p = New-Object W32+POINT; $p.X = $cx; $p.Y = $cy
     [W32]::ClientToScreen($hwnd, [ref]$p) | Out-Null
     [W32]::SetCursorPos($p.X, $p.Y) | Out-Null
+    # 015 诊断：系统实际把光标放到哪里（超出屏幕会被夹到边上），那一点上面是哪个窗口
+    $q = New-Object W32+POINT; [W32]::GetCursorPos([ref]$q) | Out-Null
+    $under = [W32]::GetAncestor([W32]::WindowFromPoint($q), 2)   # GA_ROOT
+    $onGame = ($under -eq $hwnd)
+    $clamped = ($q.X -ne $p.X) -or ($q.Y -ne $p.Y)
     Start-Sleep -Milliseconds 80
     [W32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)   # LEFTDOWN
     Start-Sleep -Milliseconds 60
     [W32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)   # LEFTUP
     Start-Sleep -Milliseconds 350
+    $st = Read-State
+    $bad = (-not $fg) -or (-not $onGame) -or $clamped
+    if ($bad) { $script:diagBad++ }
+    $script:diag.Add(("{0} click {1} client {2},{3} target screen {4},{5} actual cursor {6},{7} clamped={8} foreground={9} cursorOnGameWindow={10} gameFocusedAfter={11}{12}" -f (Get-Date -Format "HH:mm:ss.fff"), $script:clickLabel, $cx, $cy, $p.X, $p.Y, $q.X, $q.Y, $clamped, $fg, $onGame, $st["focused"], $(if ($bad) { "  <-- PROBLEM" } else { "" })))
+    $script:clickLabel = ""
 }
 function Click([string]$id) {
     $s = Read-State
     $r = $s["btn." + $id]
-    if ($null -eq $r) { Check ("click " + $id) $false "按钮不在界面上"; return }
+    $script:clickLabel = $id
+    if ($null -eq $r) { $script:diag.Add((Get-Date -Format "HH:mm:ss.fff") + " click " + $id + " NOT IN STATE (focused=" + $s["focused"] + ", drawer=" + $s["drawer"] + ", selected=" + $s["selected"] + ")"); Check ("click " + $id) $false "按钮不在界面上"; return }
     $a = $r.Split(',') | ForEach-Object { [int]$_ }
     Click-At ($a[0] + [int]($a[2] / 2)) ($a[1] + [int]($a[3] / 2))
 }
 function Key([byte]$vk) {
     Focus
+    $fg = ([W32]::GetForegroundWindow() -eq $hwnd)
+    if (-not $fg) { $script:diagBad++ }
+    $script:diag.Add(("{0} key 0x{1:X2} foreground={2}{3}" -f (Get-Date -Format "HH:mm:ss.fff"), $vk, $fg, $(if (-not $fg) { "  <-- PROBLEM" } else { "" })))
     [W32]::keybd_event($vk, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60
     [W32]::keybd_event($vk, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 350
 }
@@ -304,4 +334,6 @@ finally {
     Log ("exit code " + $proc.ExitCode)
     Log ($(if ($script:fail -eq 0) { "RESULT: PASS" } else { "RESULT: FAIL (" + $script:fail + ")" }))
     [System.IO.File]::WriteAllLines((Join-Path $Dir "gui-test-result.txt"), $results)
+    $script:diag.Add("SUMMARY problem clicks/keys " + $script:diagBad + " of " + ($script:diag.Count) + " (game not foreground, cursor clamped off-screen, or cursor not over the game window)")
+    [System.IO.File]::WriteAllLines((Join-Path $Dir "diag.txt"), $script:diag)
 }

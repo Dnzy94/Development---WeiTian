@@ -81,6 +81,8 @@ namespace Weitian.Unity
              .Append(";done:").Append(s.Simulation.Oracle.Get<Colony.Core.Workshop.WorkshopOracleView>().BatchesDone(Colony.Core.Workshop.Craft.BurnFuel)).Append('\n');
             b.Append("drawer=").Append(_hud.OpenDrawer).Append('\n');
             b.Append("status=").Append(Clean(_host.Status)).Append('\n');
+            // 015 诊断（只报告）：游戏窗口是否有焦点
+            b.Append("focused=").Append(Application.isFocused ? 1 : 0).Append('\n');
             foreach (JobRow j in v.Jobs)
             {
                 b.Append("job.").Append(j.Job).Append("=label:").Append(j.Label).Append(";assigned:").Append(j.Assigned)

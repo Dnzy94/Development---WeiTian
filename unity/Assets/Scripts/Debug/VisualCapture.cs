@@ -99,8 +99,8 @@ namespace Weitian.Unity
                 for (int f = 0; f < 15; f++) yield return null;
                 Vector3 center = world.CellCenter(world.World.CenterCell);
                 // 015：截图一律用「拉远」「拉近」两个固定视角（docs/U11_SCALE_SPEC.md）
-                string[] views = { "far", "near" };
-                float[] heights = { world.FarViewHeight(), world.NearViewHeight() };
+                string[] views = { "far", "near", "max" };   // 015 阶段 5：加最远缩放的整图
+                float[] heights = { world.FarViewHeight(), world.NearViewHeight(), world.MaxCameraHeight() };
                 for (int v = 0; v < views.Length; v++)
                 {
                     if (cam != null) cam.LookAt(center, heights[v]);

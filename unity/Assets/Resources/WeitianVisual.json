@@ -685,8 +685,8 @@
     "smoke": {
         "maxChimneys": 48,
         "puffsPerChimney": 7,
-        "rise": 15.0,
-        "size": 1.25,
+        "rise": 10.0,
+        "size": 0.6,
         "period": 8.0,
         "drift": 5.0,
         "color": [
