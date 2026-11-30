@@ -12,16 +12,20 @@ namespace Weitian.Unity.Editor
     public sealed class NaturePostprocessor : AssetPostprocessor
     {
         private const string Root = "Assets/ThirdParty/QuaterniusNature";
+        private const string PropsRoot = "Assets/ThirdParty/QuaterniusProps";
+        private const string GroundRoot = "Assets/ThirdParty/PolyHaven";
+
+        private bool Ours { get { return assetPath.StartsWith(Root) || assetPath.StartsWith(PropsRoot) || assetPath.StartsWith(GroundRoot); } }
 
         private void OnPreprocessTexture()
         {
-            if (!assetPath.StartsWith(Root)) return;
+            if (!Ours) return;
             TextureImporter ti = (TextureImporter)assetImporter;
             ti.textureType = TextureImporterType.Default;
             ti.maxTextureSize = 1024;
             ti.textureCompression = TextureImporterCompression.Compressed;
             ti.mipmapEnabled = true;
-            ti.alphaIsTransparency = true;
+            ti.alphaIsTransparency = !assetPath.StartsWith(GroundRoot);   // 016：Poly Haven 地面贴图没有透明
             ti.alphaSource = TextureImporterAlphaSource.FromInput;
             ti.anisoLevel = 4;
             ti.wrapMode = TextureWrapMode.Repeat;
@@ -30,7 +34,7 @@ namespace Weitian.Unity.Editor
 
         private void OnPreprocessModel()
         {
-            if (!assetPath.StartsWith(Root)) return;
+            if (!Ours) return;
             ModelImporter mi = (ModelImporter)assetImporter;
             mi.isReadable = true;
             mi.importCameras = false;
@@ -79,7 +83,7 @@ namespace Weitian.Unity.Editor
             sun.type = LightType.Directional;
             sun.transform.rotation = Quaternion.Euler(42f, -35f, 0f);
             ts.Add(TreeSystem.Kind.Broadleaf, 0, Vector3.zero, 14f, 0f, 0.5f, 0.2f, false, false);
-            ts.SetSeason(cfg.summer, Color.white, false, Color.white);
+            ts.SetSeason(cfg.winter, Color.white, true, false, Color.white);
             Debug.Log("TreeDebug " + ts.VariantInfo());
             Shader s = Shader.Find("Weitian/Tree");
             Debug.Log("TreeDebug shader " + (s == null ? "null" : s.name + " supported " + s.isSupported + " passes " + s.passCount));

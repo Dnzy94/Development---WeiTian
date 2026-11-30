@@ -38,6 +38,13 @@ namespace Weitian.Unity
         private WorldView _world;
         private VisualConfig _cfg;
         private Texture2D _groundTexture;
+        /// <summary>016：地面遮罩贴图（r 院子泥土，g 道路，b 烘焙阴影亮度，a 暖光）与地面材质；新地面着色器可用时为 true。</summary>
+        private Texture2D _maskTexture;
+        private Material _groundMat;
+        private bool _groundShaderOk;
+        private float[] _roadMask;
+
+        private static Color Avg(float[] srgb, bool linear) { Color c = VisualConfig.C(srgb); return linear ? c.linear : c; }
         private float[] _noise;
         private float[] _glowMask;
         private float[] _shadowMask;
@@ -199,6 +206,8 @@ namespace Weitian.Unity
             _roadSegs.Clear();
             _buildingSpots.Clear();
             _propCount = 0;
+            _stallCount = 0;
+            _dockCount = 0;
             _sizeStats.Clear();
             for (int i = 0; i < _speciesCounts.Length; i++) _speciesCounts[i] = 0;
             _objectCount = 0;
@@ -206,6 +215,7 @@ namespace Weitian.Unity
             _decorTreeCount = 0;
             _objectPos.Clear();
             _objectExtents.Clear();
+            _fieldCells = null;
             _cfg = VisualConfig.Load();
             _world = new WorldView(_host.Session);
             _cs = Mathf.Max(4f, _cfg.display.metersPerCell);
@@ -217,6 +227,8 @@ namespace Weitian.Unity
             _simSeen = _host.Session.Simulation;
             _root = new GameObject("Weitian World").transform;
             CreateMaterials();
+            if (!_fieldShaderLoaded) { _fieldShader = Resources.Load<Shader>("WeitianField"); if (_fieldShader != null && !_fieldShader.isSupported) _fieldShader = null; _fieldShaderLoaded = true; }
+            _fieldRowMats.Clear();
             BuildGround();
             BuildObjects();
             BuildRoads();
@@ -235,6 +247,7 @@ namespace Weitian.Unity
                 if (cl[ai] == "-weitianTreeShadows") _treeShadows = cl[ai + 1] != "0";
             }
             _trees.MaxCrown = _cfg.trees.maxCrown;
+            _trees.PlantMeters = _cfg.trees.plantMeters;
             _trees.BakePitch = _cfg.display.pitchFar;
             if (!_trees.Available) Debug.LogWarning("Nature MegaKit trees unavailable; falling back to procedural trees");
             BuildTrees();
@@ -330,7 +343,7 @@ namespace Weitian.Unity
             PaintGround();
             VisualConfig.SeasonPalette pal = _cfg.For(_season);
             for (int i = 0; i < _fieldRenderers.Count; i++)
-                _fieldRenderers[i].sharedMaterial = FieldMaterial(FieldColor(_world.FieldStage(_fieldIds[i]), pal));
+                _fieldRenderers[i].sharedMaterial = _fieldShader != null ? FieldRowMaterial(_world.FieldStage(_fieldIds[i]), pal) : FieldMaterial(FieldColor(_world.FieldStage(_fieldIds[i]), pal));
         }
 
         // ---------- 材质 ----------
@@ -456,7 +469,7 @@ namespace Weitian.Unity
             pal[PalCanopyB] = VisualConfig.C(p.canopyB);
             pal[7] = VisualConfig.C(p.treeFar);
             _foliageMat.SetVectorArray("_Pal", pal);
-            if (_trees != null && _trees.Available) _trees.SetSeason(p, snow, _season == Season.Winter, VisualConfig.C(_cfg.trees.coreTint));
+            if (_trees != null && _trees.Available) _trees.SetSeason(p, snow, _season == Season.Winter, _season == Season.Autumn, VisualConfig.C(_cfg.trees.coreTint));
             _foliageMat.SetFloat("_Snow", p.snow > 0 ? Mathf.Clamp01(p.snow * 1.25f) : 0f);
         }
 
@@ -537,16 +550,27 @@ namespace Weitian.Unity
             mat.mainTexture = _groundTexture;
             mat.color = Color.white;
             if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.02f);
-            if (mat.HasProperty("_DetailTex"))
+            // 016：Poly Haven（CC0）草地、泥土、泥路纹理；缺纹理时回退到 012 的 Standard 地面（泥土画进底色）
+            Texture2D gTex = Resources.Load<Texture2D>("Ground/leafy_grass_diff_2k"), dTex = Resources.Load<Texture2D>("Ground/dirt_aerial_02_diff_2k"), pTex = Resources.Load<Texture2D>("Ground/grass_path_2_diff_2k");
+            _groundShaderOk = mat.HasProperty("_MaskTex") && gTex != null && dTex != null && pTex != null;
+            if (_groundShaderOk)
             {
                 VisualConfig.GroundDetail gd = _cfg.groundDetail;
-                mat.SetTexture("_DetailTex", DetailTexture());
-                mat.SetFloat("_DetailMeters", gd.tileMeters);
-                mat.SetFloat("_DetailStrength", gd.strength);
-                mat.SetFloat("_FadeNear", gd.fadeNear);
-                mat.SetFloat("_FadeFar", gd.fadeFar);
+                _maskTexture = new Texture2D(pw, ph, TextureFormat.RGBA32, true);
+                _maskTexture.filterMode = FilterMode.Trilinear;
+                _maskTexture.wrapMode = TextureWrapMode.Clamp;
+                _maskTexture.anisoLevel = 8;
+                mat.SetTexture("_MaskTex", _maskTexture);
+                mat.SetTexture("_GrassTex", gTex); mat.SetTexture("_DirtTex", dTex); mat.SetTexture("_PathTex", pTex);
+                bool lin = QualitySettings.activeColorSpace == ColorSpace.Linear;
+                mat.SetColor("_GrassAvg", Avg(gd.grassAvg, lin)); mat.SetColor("_DirtAvg", Avg(gd.dirtAvg, lin)); mat.SetColor("_PathAvg", Avg(gd.pathAvg, lin));
+                mat.SetVector("_Tiles", new Vector4(gd.grassMeters, gd.dirtMeters, gd.pathMeters, gd.macroMeters));
+                mat.SetVector("_Strength", new Vector4(gd.grassStrength, gd.dirtStrength, gd.pathStrength, gd.macroStrength));
+                mat.SetVector("_Fade", new Vector4(gd.fadeNear, gd.fadeFar, 0f, 0f));
+                mat.SetColor("_GlowColor", VisualConfig.C(_cfg.glow.color));
                 _groundDetailOn = true;
             }
+            _groundMat = mat;
             MeshRenderer gr = ground.AddComponent<MeshRenderer>();
             gr.sharedMaterial = mat;
             gr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 012：地面只接收阴影
@@ -676,6 +700,7 @@ namespace Weitian.Unity
             }
             Color bank = VisualConfig.C(p.bank);
             Color32[] pixels = new Color32[pw * ph];
+            Color32[] maskPx = _groundShaderOk ? new Color32[pw * ph] : null;
             float amp = _cfg.groundNoise;
             // 015：岸线离陆地格中心至少 6.5 m（建筑半边最长 4.9 m），50 m 格距时与 012 相同（0.25 格）；最多到格边
             float shoreT = Mathf.Clamp(6.5f / _cs, 0.25f, 0.5f);
@@ -704,6 +729,16 @@ namespace Weitian.Unity
                     float bankW = Smooth(shoreT - 0.15f, shoreT - 0.06f, wv) * (1f - shore);
                     Color edge = Color.Lerp(l, bank, bankW * 0.8f);
                     col = shore <= 0f ? edge * (1f + n * amp * 2f) : Color.Lerp(edge * (1f + n * amp * 1.5f), wc * (1f + n * amp * 0.3f), shore);
+                    if (_groundShaderOk)
+                    {
+                        int pi = y * pw + x;
+                        float sh = shadowK > 0f ? 1f - _shadowMask[pi] * shadowK * (1f - shore * 0.5f) : 1f;
+                        float gl = glow > 0f ? Mathf.Clamp01(_glowMask[pi] * glow * (1f - shore) * 2.2f) : 0f;
+                        col.a = 1f - shore;
+                        pixels[pi] = col;
+                        maskPx[pi] = new Color(_dirtMask != null ? _dirtMask[pi] * dirtK : 0f, _roadMask != null ? _roadMask[pi] * dirtK : 0f, sh, gl);
+                        continue;
+                    }
                     if (dirtK > 0f)
                     {
                         float dm = _dirtMask[y * pw + x] * dirtK * (1f - shore);
@@ -721,6 +756,13 @@ namespace Weitian.Unity
             }
             _groundTexture.SetPixels32(pixels);
             _groundTexture.Apply(true);
+            if (_groundShaderOk)
+            {
+                _maskTexture.SetPixels32(maskPx);
+                _maskTexture.Apply(true);
+                _groundMat.SetColor("_DirtColor", dirtColor);
+                _groundMat.SetFloat("_Snow", p.snow);
+            }
         }
 
         /// <summary>着色器意义上的 smoothstep（注意：Unity 的 Mathf.SmoothStep 是在两个值之间插值，不是这个）。</summary>
@@ -975,8 +1017,14 @@ namespace Weitian.Unity
 
         private void BuildField(WorldObject o, int index)
         {
-            float side = (_world.CellSizeM - 8f) * _k;   // 015：田块占格子的同一比例
-            GameObject f = PlaceholderWorld.Block(PrimitiveType.Cube, _objectsRoot, CellCenter(o.Cell) + new Vector3(0, 0.02f, 0), new Vector3(side, 0.15f, side), Color.white, true);
+            // 016：田块铺满整格；只在不挨着别的田格的一边留 1 m 田埂（地面），相邻田格在画面上连成一整块大长方形（只改画法，不改 Core 的田格）
+            int fx = _world.CellX(o.Cell), fy = _world.CellY(o.Cell);
+            float edge = _cfg.fields.edgeMeters;
+            float mL = IsFieldCell(fx > 0 ? _world.CellOf(fx - 1, fy) : -1) ? 0f : edge, mR = IsFieldCell(fx + 1 < _world.Width ? _world.CellOf(fx + 1, fy) : -1) ? 0f : edge;
+            float mB = IsFieldCell(fy > 0 ? _world.CellOf(fx, fy - 1) : -1) ? 0f : edge, mT = IsFieldCell(fy + 1 < _world.Height ? _world.CellOf(fx, fy + 1) : -1) ? 0f : edge;
+            float sx = _cs - mL - mR, sz = _cs - mB - mT;
+            Vector3 fc = CellCenter(o.Cell) + new Vector3((mL - mR) * 0.5f, 0.02f, (mB - mT) * 0.5f);
+            GameObject f = PlaceholderWorld.Block(PrimitiveType.Cube, _objectsRoot, fc, new Vector3(sx, 0.15f, sz), Color.white, true);
             f.name = o.Label;
             f.AddComponent<WorldSelectable>().SetObject(index);
             Renderer r = f.GetComponent<Renderer>();
@@ -990,6 +1038,34 @@ namespace Weitian.Unity
         /// 田块颜色：Core 的三种阶段（生长、成熟、空闲）× 季节（WeitianVisual.json）。
         /// 播种 / 休耕在 Player 层没有逐块的状态，所以不单独显示：春季的"空闲"画成翻过的深色土，秋季的"空闲"画成收割后的茬地，冬季覆雪。
         /// </summary>
+        private Shader _fieldShader;
+        private bool _fieldShaderLoaded;
+        private readonly Dictionary<string, Material> _fieldRowMats = new Dictionary<string, Material>();
+
+        /// <summary>
+        /// 016：田块材质（Weitian/Field：世界坐标的垄与作物行）。作物色来自季节调色板的三种阶段色；作物盖度按阶段 × 季节：
+        /// 生长中 春 0.3（一丛丛的苗）/ 夏 0.75 / 秋 0.6 / 冬 0.2；成熟 0.85（金黄）；空闲 春 0（翻过的土）/ 夏 0.1 / 秋 0.35（茬地）/ 冬 0（雪）。
+        /// 只看 Core 的田块阶段，不编造播种 / 休耕状态。
+        /// </summary>
+        private Material FieldRowMaterial(int stage, VisualConfig.SeasonPalette p)
+        {
+            string key = stage + "/" + (int)_season;
+            Material m;
+            if (_fieldRowMats.TryGetValue(key, out m) && m != null) return m;
+            m = new Material(_fieldShader);
+            int si = Mathf.Clamp((int)_season, 0, 3);
+            float[] growing = { 0.3f, 0.75f, 0.6f, 0.2f }, idle = { 0f, 0.1f, 0.35f, 0f };
+            float cover = stage == AgricultureModel.Growing ? growing[si] : stage == AgricultureModel.Ripe ? 0.85f : idle[si];
+            Color soil = Color.Lerp(VisualConfig.C(_cfg.fields.soil), VisualConfig.C(_cfg.snowColor), p.snow * 0.9f);
+            m.SetColor("_Soil", soil);
+            m.SetColor("_Crop", FieldColor(stage, p));
+            m.SetFloat("_Cover", cover);
+            m.SetFloat("_Clump", stage == AgricultureModel.Growing && si == 0 ? 0.8f : 0.25f);
+            m.SetFloat("_RowMeters", _cfg.fields.rowMeters);
+            _fieldRowMats[key] = m;
+            return m;
+        }
+
         private Color FieldColor(int stage, VisualConfig.SeasonPalette p)
         {
             if (stage == AgricultureModel.Growing) return VisualConfig.C(p.fieldGrowing);
@@ -1475,34 +1551,69 @@ namespace Weitian.Unity
         private Vector3[] _icoV;
         private int _smokeChimneys;
 
-        /// <summary>炊烟：房屋烟囱上方几团低多边形烟（一个合并网格，每帧更新位置），数量有上限；不投射阴影。</summary>
+        private readonly List<Vector4> _smokeInfo = new List<Vector4>();
+        private bool _smokeSoft;
+
+        /// <summary>
+        /// 炊烟：房屋烟囱上方几团烟（一个合并网格，每帧更新），数量有上限；不投射阴影。
+        /// 016：每团烟是一块面向相机的柔和半透明面片（Resources/WeitianSmoke.shader），上升时变大、先显后隐、随风飘散；
+        /// 缺着色器时回退到 012 的低多边形烟团。
+        /// </summary>
         private void BuildSmoke()
         {
             VisualConfig.Smoke s = _cfg.smoke;
             _smokeChimneys = Mathf.Min(_chimneyTops.Count, Mathf.Max(0, s.maxChimneys));
             int puffs = _smokeChimneys * Mathf.Max(1, s.puffsPerChimney);
-            int[] it;
-            VisualMeshes.Icosahedron(out _icoV, out it);
-            List<Vector3> n = new List<Vector3>();
-            List<int> t = new List<int>();
+            Shader ss = Resources.Load<Shader>("WeitianSmoke");
+            _smokeSoft = ss != null && ss.isSupported;
             _smokeVerts.Clear();
-            for (int k = 0; k < puffs; k++)
-            {
-                int b = k * _icoV.Length;
-                for (int i = 0; i < _icoV.Length; i++) { _smokeVerts.Add(Vector3.zero); n.Add(_icoV[i]); }
-                for (int i = 0; i < it.Length; i++) t.Add(b + it[i]);
-            }
+            _smokeInfo.Clear();
+            List<int> t = new List<int>();
             _smokeMesh = new Mesh();
             _smokeMesh.name = "Chimney smoke";
             _smokeMesh.MarkDynamic();
-            _smokeMesh.SetVertices(_smokeVerts);
-            _smokeMesh.SetNormals(n);
-            _smokeMesh.SetTriangles(t, 0);
+            if (_smokeSoft)
+            {
+                List<Vector2> uv = new List<Vector2>();
+                Vector2[] corners = { new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 1), new Vector2(1, 1) };
+                for (int k = 0; k < puffs; k++)
+                {
+                    int b = k * 4;
+                    for (int i = 0; i < 4; i++) { _smokeVerts.Add(Vector3.zero); uv.Add(corners[i]); _smokeInfo.Add(Vector4.zero); }
+                    t.Add(b); t.Add(b + 2); t.Add(b + 1); t.Add(b + 1); t.Add(b + 2); t.Add(b + 3);
+                }
+                _smokeMesh.SetVertices(_smokeVerts);
+                _smokeMesh.SetUVs(0, uv);
+                _smokeMesh.SetUVs(1, _smokeInfo);
+                _smokeMesh.SetTriangles(t, 0);
+            }
+            else
+            {
+                int[] it;
+                VisualMeshes.Icosahedron(out _icoV, out it);
+                List<Vector3> n = new List<Vector3>();
+                for (int k = 0; k < puffs; k++)
+                {
+                    int b = k * _icoV.Length;
+                    for (int i = 0; i < _icoV.Length; i++) { _smokeVerts.Add(Vector3.zero); n.Add(_icoV[i]); }
+                    for (int i = 0; i < it.Length; i++) t.Add(b + it[i]);
+                }
+                _smokeMesh.SetVertices(_smokeVerts);
+                _smokeMesh.SetNormals(n);
+                _smokeMesh.SetTriangles(t, 0);
+            }
             _smoke = new GameObject("Chimney smoke (presentation)");
             _smoke.transform.SetParent(_objectsRoot, false);
             _smoke.AddComponent<MeshFilter>().sharedMesh = _smokeMesh;
             MeshRenderer mr = _smoke.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = _smokeMat;
+            if (_smokeSoft)
+            {
+                Material sm = new Material(ss);
+                sm.SetColor("_Color", VisualConfig.C(s.color));
+                sm.SetFloat("_Opacity", s.opacity);
+                mr.sharedMaterial = sm;
+            }
+            else mr.sharedMaterial = _smokeMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
             _smoke.SetActive(false);
@@ -1523,13 +1634,26 @@ namespace Weitian.Unity
                 for (int k = 0; k < per; k++)
                 {
                     float t = Mathf.Repeat(time / s.period + offset + k / (float)per, 1f);
-                    float radius = s.size * Mathf.Sin(Mathf.PI * Mathf.Min(1f, t * 1.15f)) * (0.55f + 0.9f * t);
                     Vector3 center = top + Vector3.up * (s.rise * t) + wind * (s.drift * t * t);
-                    for (int i = 0; i < _icoV.Length; i++) _smokeVerts[vi++] = center + _icoV[i] * radius;
+                    if (_smokeSoft)
+                    {
+                        // 016：半径随上升变大（0.5 → 2.2 倍），透明度先升后降（散开）
+                        float radius = s.size * (0.5f + 1.7f * t);
+                        float alpha = Mathf.Clamp01(t * 6f) * (1f - t) * (1f - t);
+                        Vector2[] cs = { new Vector2(-1, -1), new Vector2(1, -1), new Vector2(-1, 1), new Vector2(1, 1) };
+                        for (int i = 0; i < 4; i++) { _smokeVerts[vi] = center; _smokeInfo[vi] = new Vector4(cs[i].x, cs[i].y, radius, alpha); vi++; }
+                    }
+                    else
+                    {
+                        float radius = s.size * Mathf.Sin(Mathf.PI * Mathf.Min(1f, t * 1.15f)) * (0.55f + 0.9f * t);
+                        for (int i = 0; i < _icoV.Length; i++) _smokeVerts[vi++] = center + _icoV[i] * radius;
+                    }
                 }
             }
             _smokeMesh.SetVertices(_smokeVerts);
+            if (_smokeSoft) _smokeMesh.SetUVs(1, _smokeInfo);
             _smokeMesh.RecalculateBounds();
+            if (_smokeSoft) { Bounds bb = _smokeMesh.bounds; bb.Expand(s.size * 6f); _smokeMesh.bounds = bb; }
         }
 
         // ---------- 014 模型建筑、细节物件、泥土圈、选中描边 ----------
@@ -1585,7 +1709,9 @@ namespace Weitian.Unity
 
             GameObject g = new GameObject();
             g.transform.SetParent(_objectsRoot, false);
-            g.transform.position = pos;
+            // 016：Core 把这座建筑放在河流格上：画成建在木码头上（抬高到甲板上，下面是木板甲板与木桩），看起来是有意建在水边
+            bool dock = _world.TerrainClassAt(o.Cell) == TerrainClass.River;
+            g.transform.position = dock ? pos + Vector3.up * DockDeck : pos;
             g.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
             List<GameObject> outline = new List<GameObject>();
             foreach (KeyValuePair<string, Mesh> part in b.Parts)
@@ -1637,9 +1763,68 @@ namespace Weitian.Unity
                 Vector3 dn = g.transform.TransformDirection(Vector3.right);
                 _doors[index] = new Vector4(dp.x, dp.z, dn.x, dn.z);
             }
+            if (dock) BuildDock(pos, yaw, b.Size);
             float pyaw = yaw;
             _pendingProps.Add(() => BuildProps(o, pos, pyaw, b));
             return g;
+        }
+
+        private const float DockDeck = 0.7f;
+        private int _dockCount;
+        /// <summary>016：画成码头的建筑数（测试工具报告用）。</summary>
+        public int DockCount { get { return _dockCount; } }
+
+        /// <summary>
+        /// 016：木码头：建筑脚印外扩 1.6 m 的木板甲板（Medieval Village MegaKit 的 Floor_WoodDark，按实测尺寸铺满），
+        /// 甲板四周每隔约 2.4 m 一根木桩（同一素材包的木角柱，压扁加长，插进水里）。合并成网格，只用于显示。
+        /// </summary>
+        private void BuildDock(Vector3 pos, float yaw, Vector3 size)
+        {
+            Vector2 tile = FloorTileSize();
+            if (tile.x <= 0.1f) return;
+            MegaKit.Assembly a = new MegaKit.Assembly();
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            float hx = size.x * 0.5f + 1.6f, hz = size.z * 0.5f + 1.6f;
+            int nx = Mathf.CeilToInt(2f * hx / tile.x), nz = Mathf.CeilToInt(2f * hz / tile.y);
+            for (int ix = 0; ix < nx; ix++)
+                for (int iz = 0; iz < nz; iz++)
+                {
+                    Vector3 local = new Vector3(-hx + (ix + 0.5f) * tile.x, DockDeck - 0.02f, -hz + (iz + 0.5f) * tile.y);
+                    a.Add("Floor_WoodDark", pos + rot * local, yaw);
+                }
+            for (float x = -hx; x <= hx + 0.01f; x += 2.4f)
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    a.Add("Corner_ExteriorWide_Wood", pos + rot * new Vector3(x, -1.4f, side * hz), yaw, 0.7f);
+                }
+            for (float z = -hz + 2.4f; z < hz - 0.01f; z += 2.4f)
+                for (int side = -1; side <= 1; side += 2)
+                    a.Add("Corner_ExteriorWide_Wood", pos + rot * new Vector3(side * hx, -1.4f, z), yaw, 0.7f);
+            MegaKit.Built built = a.Build("Dock");
+            Transform parent = new GameObject("Dock (presentation)").transform;
+            parent.SetParent(_objectsRoot, false);
+            foreach (KeyValuePair<string, Mesh> part in built.Parts)
+            {
+                GameObject c = new GameObject(part.Key);
+                c.transform.SetParent(parent, false);
+                c.AddComponent<MeshFilter>().sharedMesh = part.Value;
+                MeshRenderer mr = c.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = MegaKit.Mat(part.Key);
+            }
+            _dockCount++;
+        }
+
+        private Vector2 _floorTile = new Vector2(-1f, -1f);
+        /// <summary>Floor_WoodDark 一块的实际尺寸（米，x / z），量一次。</summary>
+        private Vector2 FloorTileSize()
+        {
+            if (_floorTile.x > 0f) return _floorTile;
+            MegaKit.Assembly a = new MegaKit.Assembly();
+            if (!a.Add("Floor_WoodDark", Vector3.zero, 0f)) { _floorTile = Vector2.zero; return _floorTile; }
+            Bounds bb = new Bounds(); bool any = false;
+            foreach (KeyValuePair<string, Mesh> part in a.Build("measure floor").Parts) { if (!any) { bb = part.Value.bounds; any = true; } else bb.Encapsulate(part.Value.bounds); }
+            _floorTile = new Vector2(Mathf.Max(0.5f, bb.size.x), Mathf.Max(0.5f, bb.size.z));
+            return _floorTile;
         }
 
         /// <summary>选中建筑时在它的网格上叠一层白色描边（反向外壳）；只是显示，不改选中逻辑。</summary>
@@ -1660,12 +1845,30 @@ namespace Weitian.Unity
         /// 015：中心空地边上的杂物（木箱堆、板车、石块，只用素材包里有的）：在中心空地外沿一圈、建筑之间的空地上按（种子，角度）挑位置，
         /// 不压路、不压建筑。并入区块的近处组（远处不显示）。只用于显示。
         /// </summary>
+        private int _stallCount;
+        /// <summary>016：中心空地边上的摊位数（测试工具报告用）。</summary>
+        public int StallCount { get { return _stallCount; } }
+
         private void BuildPlazaProps()
         {
             Vector3 c = CellCenter(_world.CenterCell);
             MegaKit.Assembly a = new MegaKit.Assembly();
             int placed = 0;
             float clear = _cfg.props.roadClearance;
+            // 016：中心空地边上 2–3 个摊位（面朝中心）、长凳、苹果桶；位置按（种子，角度）挑，不压路、不压建筑、不下水
+            int stalls = 0;
+            for (int i = 0; i < 24 && stalls < 3; i++)
+            {
+                float ang = (i / 24f + Hash01(i, 3, 221)) * Mathf.PI * 2f;
+                float rad = _cfg.dirtRing.plazaRadius + 1.5f;
+                float x = c.x + Mathf.Cos(ang) * rad, z = c.z + Mathf.Sin(ang) * rad;
+                if (NearRoad(x, z, clear) || NearAnyBuilding(x, z, 2.2f) || NearWater(x, z, 3f)) continue;
+                float face = Mathf.Atan2(c.x - x, c.z - z) * Mathf.Rad2Deg;   // 摊位正面朝中心
+                if (a.Add(stalls == 1 ? "Stall_Cart_Empty" : "Stall_Empty", new Vector3(x, 0f, z), face)) { placed++; stalls++; _stallCount++; }
+                Vector3 side = Quaternion.Euler(0f, face, 0f) * Vector3.right;
+                if (a.Add("Barrel_Apples", new Vector3(x, 0f, z) + side * 1.6f, face + 30f)) placed++;
+                if (Hash01(i, 5, 223) < 0.6f && a.Add("Bench", new Vector3(x, 0f, z) - side * 2.4f + Quaternion.Euler(0f, face, 0f) * Vector3.forward * 1.2f, face)) placed++;
+            }
             for (int i = 0; i < 28; i++)
             {
                 float ang = (i / 28f + Hash01(i, 7, 201) * 0.02f) * Mathf.PI * 2f;
@@ -1813,9 +2016,21 @@ namespace Weitian.Unity
                 if (Hash01(o.Cell, salt + end, 73) < pc.fenceChance * 0.7f) fenceRun(-hx - 2.6f, end * (hz + 2.4f), 2f, 0f, Mathf.RoundToInt(hx) + 1, end);
             int crates = Hash01(o.Cell, salt, 75) < pc.crateChance ? 1 + (int)(Hash01(o.Cell, salt, 76) * 2.99f) : 0;
             for (int i = 0; i < crates; i++)
-                put("Prop_Crate", hx + 1.6f, (i % 2 == 0 ? 1 : -1) * (hz * 0.5f + i * 0.8f), 30f * i);
+                put("Prop_Crate", hx + 1.6f, (i % 2 == 0 ? 1 : -1) * (hz * 0.5f + 0.8f + i * 0.8f), 30f * i);   // 016：离门再远一点（门在 z ∈ [-2, 1]）
             if ((o.Kind == WorldObjectKind.Storage || (o.Kind == WorldObjectKind.Workplace && o.Id == Job.Farming)) && Hash01(o.Cell, salt, 77) < pc.wagonChance)
                 put("Prop_Wagon", 0f, hz + 5.5f, 0f);
+            // 016：Fantasy Props MegaKit 的木桶、水桶、麻袋、农产品箱、工作台（素材里有的才放；水井、木料堆素材里没有）
+            int barrels = 1 + (int)(Hash01(o.Cell, salt, 91) * 2.99f);
+            for (int i = 0; i < barrels; i++)
+                put(i == 0 && Hash01(o.Cell, salt, 92) < 0.4f ? "Barrel_Apples" : "Barrel", hx + 1.1f, (i % 2 == 0 ? -1 : 1) * (hz - 0.6f - i * 0.5f), 37f * i);
+            if (Hash01(o.Cell, salt, 93) < 0.7f) put("Bucket_Wooden_1", -hx - 1.0f, hz * 0.5f, 15f);   // 门在本地 +x 墙 z ∈ [-2, 1]：门这一侧只放墙角的木桶，其余放屋后
+            if (Hash01(o.Cell, salt, 94) < 0.6f) { put("Bag", -hx - 1.1f, -hz + 0.8f, 20f); put("Bag", -hx - 1.2f, -hz + 1.5f, 75f); }
+            if (o.Kind == WorldObjectKind.Storage || (o.Kind == WorldObjectKind.Workplace && (o.Id == Job.Farming || o.Id == Job.Cooking)))
+            {
+                put("FarmCrate_Apple", -hx - 1.3f, hz * 0.6f, 0f);
+                put("Crate_Wooden", -hx - 1.3f, hz * 0.6f - 0.9f, 10f);   // 016：胡萝卜箱 5262 个三角形，换成普通木箱（性能）
+            }
+            if (o.Kind == WorldObjectKind.Workplace && (o.Id == Job.Crafting || o.Id == Job.Textile)) put("Workbench", -hx - 1.6f, -hz * 0.2f, 90f);
             int stones = Hash01(o.Cell, salt, 79) < pc.stoneChance ? 1 + (int)(Hash01(o.Cell, salt, 80) * 2.99f) : 0;
             for (int i = 0; i < stones; i++)
                 put(MegaKit.Stones[(i + salt) % 4], hx + 2.5f + i * 1.2f, -hz - 1.5f + Hash01(o.Cell, salt, 81 + i) * 2f, 45f * i);
@@ -1856,13 +2071,16 @@ namespace Weitian.Unity
                     {
                         float wx = (x + 0.5f) / pxPerM, wz = (y + 0.5f) / pxPerM;
                         float d = Mathf.Sqrt((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy)) / r;
-                        d += (ValueNoise(wx / 3.5f, wz / 3.5f, 97) - 0.5f) * 0.7f + _noise[y * pw + x] * 0.35f;
+                        // 016：去掉逐像素噪声（看起来像掉毛）；边界的细碎起伏交给着色器按泥土纹理做高度混合
+                        d += (ValueNoise(wx / 3.5f, wz / 3.5f, 97) - 0.5f) * 0.6f + (ValueNoise(wx / 1.3f, wz / 1.3f, 98) - 0.5f) * 0.18f;
                         float k = 1f - Smooth(0.35f, 1.05f, d);
                         int i = y * pw + x;
                         if (k > _dirtMask[i]) _dirtMask[i] = k;
                     }
             }
             float hw = _cfg.dirtRing.roadWidth * 0.5f;
+            _roadMask = new float[pw * ph];
+            float[] roadTarget = _groundShaderOk ? _roadMask : _dirtMask;   // 016：新地面着色器里道路单独一个通道（用泥路纹理）
             foreach (Vector4 sg in _roadSegs)
             {
                 float minX = Mathf.Min(sg.x, sg.z) - hw - 2f, maxX = Mathf.Max(sg.x, sg.z) + hw + 2f;
@@ -1877,7 +2095,7 @@ namespace Weitian.Unity
                         float dist = Mathf.Sqrt(px * px + pz * pz) + (ValueNoise(wx / 2.5f, wz / 2.5f, 99) - 0.5f) * 1.1f;
                         float k = 1f - Smooth(hw - 0.3f, hw + 1.3f, dist);
                         int i = y * pw + x;
-                        if (k > _dirtMask[i]) _dirtMask[i] = k;
+                        if (k > roadTarget[i]) roadTarget[i] = k;
                     }
             }
         }
@@ -1938,6 +2156,87 @@ namespace Weitian.Unity
         /// 015：路边草丛：沿道路两侧（离路面中线 半宽 + 0.3–1.1 m）每隔约 1.6 m 按（种子，位置）决定放不放一丛小草（冠径 0.5–1.1 m）；
         /// 不放在别的路面上、建筑旁、水里。只在近处显示（并入区块的近处组）。用装饰植被材质的灌木色，冬季积雪。
         /// </summary>
+        /// <summary>
+        /// 016：小植物与石块（Stylized Nature MegaKit 的草丛、花丛、蕨类、灌木、石块；只在近处画）：
+        /// - 道路两侧每隔约 1.6 m 按概率一丛草（高 0.5–0.9 m），不长在路面、院子泥土、建筑旁、水里；
+        /// - 每座建筑院子外缘一圈：花丛、蕨类、灌木、石块（6–10 件）；
+        /// - 聚落周边的草地上稀疏地散布草丛与花（每格 3–6 件）。全部由（种子，坐标）决定。
+        /// </summary>
+        private void BuildSmallPlants()
+        {
+            float hw = _cfg.dirtRing.roadWidth * 0.5f;
+            _tuftCount = 0;
+            for (int si = 0; si < _roadSegs.Count; si++)
+            {
+                Vector4 sg = _roadSegs[si];
+                Vector2 a = new Vector2(sg.x, sg.y), b = new Vector2(sg.z, sg.w);
+                float len = Vector2.Distance(a, b);
+                if (len < 0.01f) continue;
+                Vector2 dir = (b - a) / len, nrm = new Vector2(-dir.y, dir.x);
+                int steps = Mathf.Max(1, Mathf.RoundToInt(len / 1.6f));
+                for (int k = 0; k < steps; k++)
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        int qx = Mathf.RoundToInt((sg.x + sg.z) * 4f) + k * 7, qz = Mathf.RoundToInt((sg.y + sg.w) * 4f) + side * 13;
+                        if (Hash01(qx, qz, 321) > _cfg.groundDetail.tuftChance) continue;
+                        float along = (k + Hash01(qx, qz, 323)) / steps * len;
+                        Vector2 q = a + dir * along + nrm * (side * (hw + 0.4f + Hash01(qx, qz, 325) * 0.9f));
+                        if (NearRoad(q.x, q.y, hw + 0.2f) || NearAnyBuilding(q.x, q.y, 0.6f) || NearWater(q.x, q.y, 0.5f) || InDirtYard(q.x, q.y)) continue;
+                        bool flower = Hash01(qx, qz, 333) < 0.18f;
+                        _trees.Add(flower ? TreeSystem.Kind.Flower : TreeSystem.Kind.Grass, (int)(Hash01(qx, qz, 335) * 6f), new Vector3(q.x, 0f, q.y),
+                            flower ? 0.55f + 0.3f * Hash01(qx, qz, 327) : 0.5f + 0.4f * Hash01(qx, qz, 327), Hash01(qx, qz, 331) * 360f, Hash01(qx, qz, 329), 0.5f, false, false);
+                        _tuftCount++;
+                    }
+            }
+            // 院子外缘
+            for (int bi = 0; bi < _buildingSpots.Count; bi++)
+            {
+                Vector3 sp = _buildingSpots[bi];
+                int n = 6 + (int)(Hash01(bi, 1, 341) * 5f);
+                for (int i = 0; i < n; i++)
+                {
+                    float ang = Hash01(bi, i, 343) * Mathf.PI * 2f, rad = sp.z + 1.2f + Hash01(bi, i, 345) * 3.5f;
+                    float x = sp.x + Mathf.Cos(ang) * rad, z = sp.y + Mathf.Sin(ang) * rad;
+                    if (NearRoad(x, z, hw + 0.6f) || NearAnyBuilding(x, z, 0.4f) || NearWater(x, z, 0.8f)) continue;
+                    float roll = Hash01(bi, i, 347);
+                    TreeSystem.Kind kind = roll < 0.40f ? TreeSystem.Kind.Flower : roll < 0.60f ? TreeSystem.Kind.Fern : roll < 0.82f ? TreeSystem.Kind.Shrub : TreeSystem.Kind.Rock;
+                    float H = kind == TreeSystem.Kind.Shrub ? 1.0f + 0.6f * Hash01(bi, i, 349) : kind == TreeSystem.Kind.Rock ? 0.4f + 0.5f * Hash01(bi, i, 349) : 0.6f + 0.35f * Hash01(bi, i, 349);
+                    _trees.Add(kind, (int)(Hash01(bi, i, 351) * 6f), new Vector3(x, 0f, z), H, Hash01(bi, i, 353) * 360f, Hash01(bi, i, 355), 0.5f, false, Hash01(bi, i, 357) < 0.5f);
+                    _tuftCount++;
+                }
+            }
+            // 聚落周边草地
+            int cx0 = _world.CellX(_world.CenterCell), cy0 = _world.CellY(_world.CenterCell);
+            for (int y = cy0 - 9; y <= cy0 + 9; y++)
+                for (int x = cx0 - 9; x <= cx0 + 9; x++)
+                {
+                    if (!_world.InBounds(x, y)) continue;
+                    int cell = _world.CellOf(x, y);
+                    if (_world.IsWater(cell) || _world.TreeCount(cell) > 2) continue;
+                    int n = 2 + (int)(Hash01(x, y, 361) * 3f);   // 016：每格 2–4 件（3–6 时近景帧率掉得太多）
+                    for (int i = 0; i < n; i++)
+                    {
+                        float px = (x + Hash01(x * 16 + i, y, 363)) * _cs, pz = (y + Hash01(x, y * 16 + i, 365)) * _cs;
+                        if (NearRoad(px, pz, hw + 0.3f) || NearAnyBuilding(px, pz, 0.6f) || NearWater(px, pz, 0.5f) || InDirtYard(px, pz) || IsFieldCell(CellAt(new Vector3(px, 0f, pz)))) continue;
+                        bool flower = Hash01(x + i, y - i, 367) < 0.3f;
+                        _trees.Add(flower ? TreeSystem.Kind.Flower : TreeSystem.Kind.Grass, (int)(Hash01(x - i, y + i, 369) * 6f), new Vector3(px, 0f, pz),
+                            flower ? 0.6f + 0.3f * Hash01(x, y + i, 371) : 0.55f + 0.45f * Hash01(x, y + i, 371), Hash01(x + i, y, 373) * 360f, Hash01(x, y + i * 2, 375), 0.5f, false, false);
+                        _tuftCount++;
+                    }
+                }
+        }
+
+        private HashSet<int> _fieldCells;
+        private bool IsFieldCell(int cell)
+        {
+            if (_fieldCells == null)
+            {
+                _fieldCells = new HashSet<int>();
+                foreach (WorldObject o in _world.Objects) if (o.Kind == WorldObjectKind.Field) _fieldCells.Add(o.Cell);
+            }
+            return cell >= 0 && _fieldCells.Contains(cell);
+        }
+
         /// <summary>015：点在某个泥土圈 / 中心空地的内圈里（草丛不长在踩实的院子里）。</summary>
         private bool InDirtYard(float x, float z)
         {
@@ -1947,6 +2246,8 @@ namespace Weitian.Unity
 
         private void BuildRoadTufts()
         {
+            if (_trees != null && _trees.Available) { BuildSmallPlants(); return; }
+
             Transform root = new GameObject("Decor road tufts (presentation)").transform;
             root.SetParent(_root, false);
             float hw = _cfg.dirtRing.roadWidth * 0.5f;

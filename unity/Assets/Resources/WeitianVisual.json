@@ -655,7 +655,7 @@
     },
     "lod": {
         "chunkCells": 8,
-        "nearDistance": 430.0,
+        "nearDistance": 150.0,
         "lowDetailShadows": true
     },
     "shadows": {
@@ -685,15 +685,16 @@
     "smoke": {
         "maxChimneys": 48,
         "puffsPerChimney": 7,
-        "rise": 10.0,
-        "size": 0.6,
+        "rise": 11.0,
+        "size": 1.1,
         "period": 8.0,
         "drift": 5.0,
         "color": [
             0.7599999904632568,
             0.75,
             0.7400000095367432
-        ]
+        ],
+        "opacity": 0.55
     },
     "models": {
         "enabled": true,
@@ -798,9 +799,32 @@
     "groundDetail": {
         "tileMeters": 6.0,
         "strength": 0.5,
-        "fadeNear": 60.0,
-        "fadeFar": 160.0,
-        "tuftChance": 0.45
+        "fadeNear": 50.0,
+        "fadeFar": 150.0,
+        "tuftChance": 0.45,
+        "grassMeters": 3.5,
+        "dirtMeters": 7.0,
+        "pathMeters": 3.5,
+        "macroMeters": 45.0,
+        "grassStrength": 0.6,
+        "dirtStrength": 0.7,
+        "pathStrength": 0.7,
+        "macroStrength": 0.35,
+        "grassAvg": [
+            0.592,
+            0.515,
+            0.35
+        ],
+        "dirtAvg": [
+            0.484,
+            0.369,
+            0.254
+        ],
+        "pathAvg": [
+            0.554,
+            0.505,
+            0.388
+        ]
     },
     "trees": {
         "heightMin": 12.0,
@@ -812,6 +836,16 @@
             1.08,
             1.1,
             0.92
+        ],
+        "plantMeters": 28.0
+    },
+    "fields": {
+        "edgeMeters": 1.0,
+        "rowMeters": 0.9,
+        "soil": [
+            0.4,
+            0.3,
+            0.2
         ]
     }
 }

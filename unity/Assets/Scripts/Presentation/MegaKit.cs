@@ -25,6 +25,7 @@ namespace Weitian.Unity
             GameObject g;
             if (_models.TryGetValue(name, out g)) return g;
             g = Resources.Load<GameObject>("Medieval/" + name);
+            if (g == null) g = Resources.Load<GameObject>("Props/" + name);   // 016：Fantasy Props MegaKit（CC0 免费版）
             _models[name] = g;
             return g;
         }
@@ -34,7 +35,28 @@ namespace Weitian.Unity
             Material m;
             if (_mats.TryGetValue(name, out m)) return m;
             m = Resources.Load<Material>("MedievalMats/" + name);
+            if (m == null) m = PropsMat(name);
             _mats[name] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// 016：Fantasy Props MegaKit 的材质（运行时生成 Standard 材质，开启实例化）：MI_Trim_Furniture / Metal / Cloth / Props（含 _Vertex）各用对应的基础色贴图，
+        /// MI_Banner（摊位顶棚）用布料贴图。不是 MI_Trim / MI_Banner 的名字返回 null。
+        /// </summary>
+        private static Material PropsMat(string name)
+        {
+            string tex = name.StartsWith("MI_Trim_Furniture") ? "Furniture" : name.StartsWith("MI_Trim_Metal") ? "Metal"
+                : name.StartsWith("MI_Trim_Cloth") || name.StartsWith("MI_Banner") ? "Cloth" : name.StartsWith("MI_Trim_Props") ? "Props" : null;
+            if (tex == null) return null;
+            Texture2D t = Resources.Load<Texture2D>("PropsTex/T_Trim_" + tex + "_BaseColor");
+            if (t == null) return null;
+            Material m = new Material(PlaceholderWorld.Base());
+            m.name = name;
+            m.mainTexture = t;
+            m.color = name.StartsWith("MI_Banner") ? new Color(0.92f, 0.86f, 0.74f) : Color.white;
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.12f);
+            m.enableInstancing = true;
             return m;
         }
 

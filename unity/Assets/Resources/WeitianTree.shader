@@ -16,6 +16,7 @@ Shader "Weitian/Tree"
         _BarkTint ("Bark tint", Color) = (1, 1, 1, 1)
         _Snow ("Snow amount", Range(0, 1)) = 0
         _SnowColor ("Snow color", Color) = (0.90, 0.92, 0.95, 1)
+        _SnowMax ("Max snow on leaves", Range(0, 1)) = 0.78
     }
     SubShader
     {
@@ -29,7 +30,7 @@ Shader "Weitian/Tree"
         #pragma target 3.0
 
         sampler2D _MainTex;
-        float _IsLeaf, _Snow;
+        float _IsLeaf, _Snow, _SnowMax;
         fixed4 _LeafDark, _LeafLight, _BarkTint, _SnowColor;
 
         UNITY_INSTANCING_BUFFER_START(Props)
@@ -55,8 +56,23 @@ Shader "Weitian/Tree"
             float frac = saturate(IN.worldPos.y * inst.a);
             float3 leaf = lerp(_LeafDark.rgb, _LeafLight.rgb, smoothstep(0.25, 1.0, frac)) * inst.rgb;
             float3 c = _IsLeaf > 0.5 ? t.rgb * leaf : t.rgb * _BarkTint.rgb;
-            float ny = normalize(IN.worldNormal).y * (IN.face < 0 ? -1 : 1);
-            float s = _Snow * smoothstep(0.25, 0.80, ny) * lerp(0.35, 1.0, frac);
+            float s;
+            if (_IsLeaf > 0.5)
+            {
+                // 树叶面片：积雪与"从哪一面看"无关（远处面片从高处烘、近处真模型从低处看，两者要一样）：
+                // 面片越平越容易积雪；越靠树顶越多；每片叶枝外侧（uv.y 大）积雪、靠树干的里侧露绿；上限 _SnowMax，保证看得到绿色
+                float flat = smoothstep(0.30, 0.85, abs(normalize(IN.worldNormal).y));
+                float outer = smoothstep(0.55, 0.95, IN.uv_MainTex.y);
+                float top = smoothstep(0.45, 1.0, frac);
+                s = _Snow * saturate(flat * outer * 0.75 + top * outer * 0.25) * lerp(0.5, 1.0, frac);
+                s = min(s, _SnowMax);
+            }
+            else
+            {
+                // 树干与枝（实心网格，看不到背面）：朝上的面积雪
+                float ny = normalize(IN.worldNormal).y;
+                s = _Snow * smoothstep(0.25, 0.80, ny) * lerp(0.35, 1.0, frac);
+            }
             o.Albedo = lerp(c, _SnowColor.rgb, saturate(s));
             o.Alpha = t.a;
         }

@@ -42,7 +42,7 @@ Shader "Weitian/TreeImpostor"
             {
                 fixed4 t = tex2D(_MainTex, i.uv);
                 clip(tex2D(_MaskTex, i.uv).r - _Cutoff);
-                fixed4 c = fixed4(t.rgb * i.color.rgb * _Brightness, 1);
+                fixed4 c = fixed4(t.rgb * i.color.rgb * 2.0 * _Brightness, 1);   // 顶点色存的是色调的一半
                 UNITY_APPLY_FOG(i.fogCoord, c);
                 return c;
             }

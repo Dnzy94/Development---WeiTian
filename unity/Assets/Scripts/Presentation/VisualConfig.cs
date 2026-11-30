@@ -31,7 +31,7 @@ namespace Weitian.Unity
         public sealed class Lod
         {
             public int chunkCells = 8;
-            public float nearDistance = 430f;
+            public float nearDistance = 150f;   // 016：430 → 150（细节物件在「拉远」视角下太小，不画；树木由 TreeSystem 另管）
             /// <summary>true：近处的树用低细节网格投射阴影（看不出差别，阴影开销小很多）。</summary>
             public bool lowDetailShadows = true;
         }
@@ -102,6 +102,7 @@ namespace Weitian.Unity
             public int maxChimneys = 48;
             public int puffsPerChimney = 7;
             public float rise = 10f, size = 0.6f, period = 8f, drift = 5f;   // 015：1.25 → 0.6 m（近景里与 1.8 m 的居民相比太大）
+            public float opacity = 0.55f;   // 016：柔和烟片的不透明度
             public float[] color = { 0.76f, 0.75f, 0.74f };
         }
 
@@ -193,7 +194,11 @@ namespace Weitian.Unity
         [Serializable]
         public sealed class GroundDetail
         {
-            public float tileMeters = 6f, strength = 0.5f, fadeNear = 60f, fadeFar = 160f;
+            public float tileMeters = 6f, strength = 0.5f, fadeNear = 50f, fadeFar = 150f;
+            /// <summary>016 Poly Haven 纹理：平铺尺寸（米）、强度、平均色（sRGB，用来只取纹理的起伏、不改季节底色）。</summary>
+            public float grassMeters = 3.5f, dirtMeters = 7f, pathMeters = 3.5f, macroMeters = 45f;
+            public float grassStrength = 0.6f, dirtStrength = 0.7f, pathStrength = 0.7f, macroStrength = 0.35f;
+            public float[] grassAvg = { 0.592f, 0.515f, 0.35f }, dirtAvg = { 0.484f, 0.369f, 0.254f }, pathAvg = { 0.554f, 0.505f, 0.388f };
             public float tuftChance = 0.45f;
         }
 
@@ -209,10 +214,21 @@ namespace Weitian.Unity
         {
             public float heightMin = 12f, heightMax = 16f, maxCrown = 9f;
             public float nearMeters = 40f, chunkMeters = 32f;
+            public float plantMeters = 28f;   // 016：草丛、花丛、蕨类、石块只在这个距离内画（不投影）
             public float[] coreTint = { 1.08f, 1.10f, 0.92f };
         }
 
         public Trees trees = new Trees();
+
+        /// <summary>016 田块（Provisional）：田埂宽（米，只在不挨着别的田格的一边留）、垄距（米）、土色。</summary>
+        [Serializable]
+        public sealed class Fields
+        {
+            public float edgeMeters = 1.0f, rowMeters = 0.9f;
+            public float[] soil = { 0.40f, 0.30f, 0.20f };
+        }
+
+        public Fields fields = new Fields();
         /// <summary>012 不同建筑类型的屋顶色（远景区分）：仓库、作坊、田屋、林场。</summary>
         public float[] roofStorage = { 0.34f, 0.37f, 0.42f };
         public float[] roofWorkshop = { 0.47f, 0.19f, 0.13f };

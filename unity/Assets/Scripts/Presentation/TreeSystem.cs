@@ -14,7 +14,10 @@ namespace Weitian.Unity
     /// </summary>
     public sealed class TreeSystem
     {
-        public enum Kind { Broadleaf = 0, Conifer = 1, Shrub = 2, Dead = 3 }
+        public enum Kind { Broadleaf = 0, Conifer = 1, Shrub = 2, Dead = 3, Grass = 4, Flower = 5, Rock = 6, Fern = 7 }
+
+        /// <summary>016：小植物与石块只在近处画真模型，不做远景面片。</summary>
+        private static bool NearOnly(Kind k) { return k >= Kind.Grass; }
 
         private sealed class Variant
         {
@@ -24,6 +27,7 @@ namespace Weitian.Unity
             public float Height, Width;
             public Vector4 Frame;     // 面片在烘焙视图里的范围（minR, maxR, minU, maxU），模型原尺寸
             public Rect Uv;
+            public bool NearOnly;   // 016：小植物与石块（只在 PlantMeters 以内画，不投影）
         }
 
         private sealed class Inst
@@ -59,6 +63,10 @@ namespace Weitian.Unity
         private static readonly string[] PineNames = { "Pine_1", "Pine_2", "Pine_3", "Pine_4", "Pine_5" };
         private static readonly string[] DeadNames = { "DeadTree_1", "DeadTree_2", "DeadTree_3", "DeadTree_4", "DeadTree_5" };
         private static readonly string[] ShrubNames = { "Bush_Common", "Bush_Common_Flowers" };
+        private static readonly string[] GrassNames = { "Grass_Common_Short", "Grass_Common_Tall", "Grass_Wispy_Short" };
+        private static readonly string[] FlowerNames = { "Flower_3_Group", "Flower_4_Group" };
+        private static readonly string[] RockNames = { "Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3" };
+        private static readonly string[] FernNames = { "Fern_1", "Plant_1" };
         private const int BakeLayer = 31;
         private const int Cell = 256;
 
@@ -77,6 +85,8 @@ namespace Weitian.Unity
 
         public bool Available { get; private set; }
         public float NearMeters = 90f;
+        /// <summary>016：小植物与石块的近景半径（米），比树短；它们不投影。</summary>
+        public float PlantMeters = 28f;
         public float MaxCrown = 9f;
         public bool Visible = true;
         public float BakePitch = 53.13f;
@@ -96,9 +106,9 @@ namespace Weitian.Unity
             Shader isr = Resources.Load<Shader>("WeitianTreeImpostor");
             if (isr == null) isr = Shader.Find("Weitian/TreeImpostor");
             if (ts == null || isr == null || !ts.isSupported) { Available = false; return; }
-            foreach (string[] set in new[] { BroadNames, PineNames, DeadNames, ShrubNames })
+            foreach (string[] set in new[] { BroadNames, PineNames, DeadNames, ShrubNames, GrassNames, FlowerNames, RockNames, FernNames })
                 foreach (string n in set) LoadVariant(n, ts);
-            Available = _variants.Count == BroadNames.Length + PineNames.Length + DeadNames.Length + ShrubNames.Length;
+            Available = _variants.Count == BroadNames.Length + PineNames.Length + DeadNames.Length + ShrubNames.Length + GrassNames.Length + FlowerNames.Length + RockNames.Length + FernNames.Length;
             _impostorMat = new Material(isr);
         }
 
@@ -153,6 +163,7 @@ namespace Weitian.Unity
             v.Mats = mats;
             v.Height = Mathf.Max(0.5f, b.max.y);
             v.Width = Mathf.Max(b.size.x, b.size.z);
+            v.NearOnly = System.Array.IndexOf(GrassNames, name) >= 0 || System.Array.IndexOf(FlowerNames, name) >= 0 || System.Array.IndexOf(RockNames, name) >= 0 || System.Array.IndexOf(FernNames, name) >= 0;
             _byName[name] = _variants.Count;
             _variants.Add(v);
         }
@@ -160,6 +171,10 @@ namespace Weitian.Unity
         private static string TextureFor(string materialName)
         {
             string n = materialName.ToLowerInvariant();
+            int cut = n.IndexOf(" (instance)"); if (cut > 0) n = n.Substring(0, cut);
+            if (n == "grass") return "Grass";
+            if (n == "leaves") return "Leaves";
+            if (n.StartsWith("rocks")) return "Rocks_Diffuse";
             if (n.Contains("bark")) return n.Contains("dead") ? "Bark_DeadTree" : "Bark_NormalTree";
             if (n.Contains("flower")) return "Flowers";
             if (n.Contains("pine")) return "Leaf_Pine";
@@ -175,7 +190,7 @@ namespace Weitian.Unity
             m = template != null ? new Material(template) : new Material(ts);
             m.name = "Tree " + tex;
             m.mainTexture = Resources.Load<Texture2D>("NatureTex/" + tex);
-            bool leaf = tex.StartsWith("Leaves") || tex.StartsWith("Leaf_");
+            bool leaf = tex.StartsWith("Leaves_") || tex.StartsWith("Leaf_") || tex == "Grass";   // 白色遮罩、着色器上色；Leaves / Flowers / Rocks 自带颜色
             m.SetFloat("_IsLeaf", leaf ? 1f : 0f);
             m.SetFloat("_Cutoff", leaf ? 0.45f : 0.3f);
             m.enableInstancing = true;
@@ -191,6 +206,10 @@ namespace Weitian.Unity
                 case Kind.Broadleaf: return _byName[(_winter ? DeadNames : BroadNames)[t.Index % 5]];
                 case Kind.Conifer: return _byName[PineNames[t.Index % 5]];
                 case Kind.Shrub: return _byName[ShrubNames[(_winter ? 0 : t.Index) % 2]];
+                case Kind.Grass: return _byName[GrassNames[t.Index % 3]];
+                case Kind.Flower: return _byName[FlowerNames[t.Index % 2]];
+                case Kind.Rock: return _byName[RockNames[t.Index % 3]];
+                case Kind.Fern: return _byName[FernNames[t.Index % 2]];
                 default: return _byName[DeadNames[t.Index % 5]];
             }
         }
@@ -198,7 +217,7 @@ namespace Weitian.Unity
         private float ScaleOf(Inst t, Variant v)
         {
             float s = t.Height / v.Height;
-            if (t.Kind != Kind.Shrub && v.Width * s > MaxCrown) s = MaxCrown / v.Width;
+            if (t.Kind != Kind.Shrub && !NearOnly(t.Kind) && v.Width * s > MaxCrown) s = MaxCrown / v.Width;
             return s;
         }
 
@@ -224,10 +243,11 @@ namespace Weitian.Unity
         // ---------- 季节：上色、烘焙远景图集、重建 ----------
 
         /// <summary>按季节设置颜色与积雪；重新烘焙远景图集并重建每个区块（冬季换模型）。</summary>
-        public void SetSeason(VisualConfig.SeasonPalette p, Color snowColor, bool winter, Color coreTint)
+        public void SetSeason(VisualConfig.SeasonPalette p, Color snowColor, bool winter, bool autumn, Color coreTint)
         {
             if (!Available) return;
             _winter = winter;
+            _autumn = autumn;
             _coreTint = coreTint;
             _broadA = VisualConfig.C(p.broadleafA); _broadB = VisualConfig.C(p.broadleafB);
             Color conifer = VisualConfig.C(p.conifer), shrub = VisualConfig.C(p.shrub);
@@ -235,13 +255,14 @@ namespace Weitian.Unity
             foreach (KeyValuePair<string, Material> kv in _mats)
             {
                 Material m = kv.Value;
-                Color baseC = kv.Key == "Leaf_Pine" ? conifer : kv.Key == "Leaves_TwistedTree" ? shrub : _broadA;
+                Color baseC = kv.Key == "Leaf_Pine" ? conifer : kv.Key == "Leaves_TwistedTree" ? shrub : kv.Key == "Grass" ? VisualConfig.C(p.terrace) * 1.05f : _broadA;
                 m.SetColor("_LeafDark", baseC * 0.62f);
                 m.SetColor("_LeafLight", Color.Lerp(baseC * 1.35f, new Color(0.85f, 0.9f, 0.55f), 0.12f));
                 // 枯树（冬季的落叶阔叶树）树皮贴图偏灰紫：乘暖褐色，免得整片树林发灰
                 Color bark = kv.Key == "Bark_DeadTree" ? new Color(0.95f, 0.78f, 0.62f) : Color.white;
                 m.SetColor("_BarkTint", Color.Lerp(bark, bark * new Color(0.9f, 0.92f, 0.95f), p.snow));
                 m.SetFloat("_Snow", snow);
+                m.SetFloat("_SnowMax", 0.6f);
                 m.SetColor("_SnowColor", snowColor);
             }
             Bake();
@@ -249,14 +270,29 @@ namespace Weitian.Unity
         }
 
         private Color _broadA = Color.green, _broadB = Color.green, _coreTint = Color.white;
+        private bool _autumn;
+
+        /// <summary>016：秋季阔叶树的叶色（按 Pick 确定性地分到黄、橙、红、黄绿、仍是绿色五档；比例 24 / 24 / 18 / 16 / 18 %）。</summary>
+        private static readonly Color[] AutumnColors =
+        {
+            new Color(0.80f, 0.64f, 0.18f), new Color(0.74f, 0.40f, 0.13f), new Color(0.62f, 0.20f, 0.10f),
+            new Color(0.55f, 0.55f, 0.18f), new Color(0.30f, 0.44f, 0.18f)
+        };
+        private static readonly float[] AutumnCuts = { 0.24f, 0.48f, 0.66f, 0.82f, 1.01f };
 
         /// <summary>每棵树的色调：明暗 ±12%；阔叶树按 Pick 在两种叶色之间取（秋天一橙一黄）；Core 可伐的树另乘 coreTint（略浅，能和装饰树区分）。</summary>
         private Color TintOf(Inst t)
         {
             float b = 0.88f + 0.24f * t.Jitter;
             Color c = new Color(b, b, b, 1f);
-            if (t.Kind == Kind.Broadleaf && !_winter && t.Pick > 0.5f && _broadA.r > 0.001f && _broadA.g > 0.001f && _broadA.b > 0.001f)
-                c = new Color(c.r * _broadB.r / _broadA.r, c.g * _broadB.g / _broadA.g, c.b * _broadB.b / _broadA.b, 1f);
+            bool baseOk = _broadA.r > 0.001f && _broadA.g > 0.001f && _broadA.b > 0.001f;
+            if (t.Kind == Kind.Broadleaf && !_winter && baseOk)
+            {
+                Color target = _broadA;
+                if (_autumn) { for (int i = 0; i < AutumnCuts.Length; i++) if (t.Pick < AutumnCuts[i]) { target = AutumnColors[i]; break; } }
+                else if (t.Pick > 0.5f) target = _broadB;
+                c = new Color(c.r * target.r / _broadA.r, c.g * target.g / _broadA.g, c.b * target.b / _broadA.b, 1f);
+            }
             if (t.Core) c = new Color(c.r * _coreTint.r, c.g * _coreTint.g, c.b * _coreTint.b, 1f);
             return c;
         }
@@ -385,6 +421,7 @@ namespace Weitian.Unity
                 Dictionary<int, Batch> open = new Dictionary<int, Batch>();
                 foreach (Inst t in c.Items)
                 {
+                    if (_winter && (t.Kind == Kind.Flower || t.Kind == Kind.Fern || t.Kind == Kind.Grass)) continue;   // 冬季花草不显示（雪地上绿色草丛很突兀）
                     int vi = VariantOf(t);
                     Variant v = _variants[vi];
                     float s = ScaleOf(t, v);
@@ -397,6 +434,7 @@ namespace Weitian.Unity
                     b.Count++;
                     Bounds tb = new Bounds(t.Pos + Vector3.up * v.Height * s * 0.5f, new Vector3(v.Width * s, v.Height * s, v.Width * s));
                     if (!c.HasBounds) { c.Bounds = tb; c.HasBounds = true; } else c.Bounds.Encapsulate(tb);
+                    if (NearOnly(t.Kind)) continue;
                     // 远处：面片
                     Vector4 f = v.Frame * s;
                     float r0 = t.Mirror ? -f.y : f.x, r1 = t.Mirror ? -f.x : f.y;
@@ -406,7 +444,7 @@ namespace Weitian.Unity
                     vs.Add(t.Pos + right * r1 + up * f.z); uvs.Add(new Vector2(u1, v.Uv.yMin));
                     vs.Add(t.Pos + right * r0 + up * f.w); uvs.Add(new Vector2(u0, v.Uv.yMax));
                     vs.Add(t.Pos + right * r1 + up * f.w); uvs.Add(new Vector2(u1, v.Uv.yMax));
-                    Color32 c32 = tint;
+                    Color32 c32 = new Color(tint.r * 0.5f, tint.g * 0.5f, tint.b * 0.5f, 1f);   // 面片着色器 ×2：色调可以大于 1（例如秋天里仍是绿色的树）
                     cols.Add(c32); cols.Add(c32); cols.Add(c32); cols.Add(c32);
                     tris.Add(i0); tris.Add(i0 + 2); tris.Add(i0 + 1);
                     tris.Add(i0 + 1); tris.Add(i0 + 2); tris.Add(i0 + 3);
@@ -448,17 +486,21 @@ namespace Weitian.Unity
             foreach (Chunk c in _chunks.Values)
             {
                 if (!c.HasBounds) continue;
-                int state = Visible ? (c.Bounds.SqrDistance(cp) < NearMeters * NearMeters ? 0 : 1) : 2;
+                float d2 = c.Bounds.SqrDistance(cp);
+                int state = Visible ? (d2 < NearMeters * NearMeters ? 0 : 1) : 2;
                 if (state != c.State) { c.State = state; c.Impostor.enabled = state == 1; }
                 if (state == 1) { far++; continue; }
                 if (state == 2) continue;
                 near++;
                 if (!GeometryUtility.TestPlanesAABB(_planes, c.Bounds)) continue;
+                bool plants = d2 < PlantMeters * PlantMeters;
                 foreach (Batch b in c.Batches)
                 {
                     Variant v = _variants[b.Variant];
+                    if (v.NearOnly && !plants) continue;
+                    ShadowCastingMode bm = v.NearOnly ? ShadowCastingMode.Off : sm;
                     for (int s = 0; s < v.Mats.Length; s++)
-                        Graphics.DrawMeshInstanced(v.Mesh, s, v.Mats[s], b.M, b.Count, b.Mpb, sm, true, 0);
+                        Graphics.DrawMeshInstanced(v.Mesh, s, v.Mats[s], b.M, b.Count, b.Mpb, bm, true, 0);
                 }
             }
             NearChunks = near;
@@ -489,7 +531,12 @@ namespace Weitian.Unity
                 sb.Append("atlas ").Append(_atlas.width).Append('x').Append(_atlas.height).Append(" opaque pixels ").Append((100f * on / px.Length).ToString("0.0")).Append("%\n");
                 System.IO.File.WriteAllBytes(System.IO.Path.Combine(Application.temporaryCachePath, "tree-atlas.png"), t.EncodeToPNG());
                 sb.Append("atlas png ").Append(System.IO.Path.Combine(Application.temporaryCachePath, "tree-atlas.png")).Append('\n');
-                Object.Destroy(t);
+                RenderTexture.active = _atlas;
+                t.ReadPixels(new Rect(0, 0, _atlas.width, _atlas.height), 0, 0);
+                t.Apply();
+                RenderTexture.active = prev;
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(Application.temporaryCachePath, "tree-atlas-color.png"), t.EncodeToPNG());
+                Object.DestroyImmediate(t);
             }
             sb.Append("chunks near ").Append(NearChunks).Append(" far ").Append(FarChunks).Append(", trees ").Append(_count).Append(", built ").Append(_built).Append('\n');
             return sb.ToString();

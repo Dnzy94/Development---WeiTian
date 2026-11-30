@@ -100,9 +100,9 @@ namespace Weitian.Unity
                 Vector3 center = world.CellCenter(world.World.CenterCell);
                 // 015：截图一律用「拉远」「拉近」两个固定视角（docs/U11_SCALE_SPEC.md）
                 // 015 阶段 5：加最远缩放的整图；016：加「树」近景（「拉近」高度，对准离中心最近的 Core 森林格，对照 Aftermath 近景的树）
-                string[] views = { "far", "near", "max", "trees" };
-                float[] heights = { world.FarViewHeight(), world.NearViewHeight(), world.MaxCameraHeight(), 30f };   // 「树」：30 m 高看林边（17 m 会钻进 12–16 m 高的树冠里）
-                Vector3[] focus = { center, center, center, TreeFocus(world) - new Vector3(0f, 0f, world.CellSize) };
+                string[] views = { "far", "near", "max", "trees", "village-edge" };
+                float[] heights = { world.FarViewHeight(), world.NearViewHeight(), world.MaxCameraHeight(), 30f, 26f };   // 「树」：30 m 高看林边（17 m 会钻进 12–16 m 高的树冠里）
+                Vector3[] focus = { center, center, center, TreeFocus(world) - new Vector3(0f, 0f, world.CellSize), VillageEdgeFocus(world) };   // 016：village-edge = 房屋与树在同一画面（核对树高约为屋脊 7.9 m 的 1.5–2 倍）
                 for (int v = 0; v < views.Length; v++)
                 {
                     if (cam != null) cam.LookAt(focus[v], heights[v]);
@@ -138,6 +138,24 @@ namespace Weitian.Unity
             Texture2D t = ScreenCapture.CaptureScreenshotAsTexture();
             File.WriteAllBytes(path, t.EncodeToPNG());
             Destroy(t);
+        }
+
+        /// <summary>016「village-edge」：离树最近的一座民居（Core 里有树的格，曼哈顿距离），焦点取它与那一格的中点。</summary>
+        private static Vector3 VillageEdgeFocus(WorldRenderer world)
+        {
+            WorldView w = world.World;
+            int bestD = int.MaxValue; Vector3 a = world.CellCenter(w.CenterCell), b = a;
+            foreach (WorldObject o in w.Objects)
+            {
+                if (o.Kind != WorldObjectKind.House) continue;
+                for (int c = 0; c < w.CellCount; c++)
+                {
+                    if (w.TreeCount(c) < 3 || w.IsWater(c)) continue;
+                    int d = Math.Abs(w.CellX(c) - w.CellX(o.Cell)) + Math.Abs(w.CellY(c) - w.CellY(o.Cell));
+                    if (d < bestD) { bestD = d; a = world.ObjectPosition(o.Kind, o.Id, o.Cell); b = world.CellCenter(c); }
+                }
+            }
+            return (a + b) * 0.5f;
         }
 
         /// <summary>016：离聚落中心最近的 Core 森林格的中心（「树」近景的焦点）。</summary>
@@ -432,7 +450,7 @@ namespace Weitian.Unity
                 o.Append("view far: height ").Append(world.FarViewHeight().ToString("0.0")).Append(" m, pitch ").Append(cam.PitchAt(world.FarViewHeight()).ToString("0.0")).Append(" deg\n");
                 o.Append("view near: height ").Append(world.NearViewHeight().ToString("0.0")).Append(" m, pitch ").Append(cam.PitchAt(world.NearViewHeight()).ToString("0.0")).Append(" deg\n");
             }
-            o.Append("props placed ").Append(world.PropCount).Append(", core trees ").Append(world.TreeCount).Append(", decorative trees ").Append(world.DecorTreeCount).Append(", road tufts ").Append(world.TuftCount).Append(", ground detail shader ").Append(world.GroundDetailOn).Append('\n');
+            o.Append("props placed ").Append(world.PropCount).Append(", core trees ").Append(world.TreeCount).Append(", decorative trees ").Append(world.DecorTreeCount).Append(", small plants ").Append(world.TuftCount).Append(", market stalls ").Append(world.StallCount).Append(", docks ").Append(world.DockCount).Append(", ground detail shader ").Append(world.GroundDetailOn).Append('\n');
             File.WriteAllText(Path.Combine(_dir, _tag + "-measure-" + res + ".txt"), o.ToString());
         }
 

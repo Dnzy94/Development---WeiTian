@@ -1,0 +1,3 @@
+Poly Haven textures (https://polyhaven.com), CC0 1.0 Universal Public Domain Dedication.
+"Our assets are all licensed as CC0" - https://polyhaven.com/license
+leafy_grass, grass_path_2 (author not listed in the API reply), dirt_aerial_02 (Rob Tuytel). 2k diffuse JPG, downloaded 2026-11-30.
