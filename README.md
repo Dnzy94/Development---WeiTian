@@ -1,5 +1,7 @@
 # 圩田（工作名）· Phase 1A
 
+> **产品设计基线**：《圩田》最终想成为什么游戏、玩家应该体验什么、各系统的实现状态与缺口，见 [`docs/DESIGN_MASTER.md`](docs/DESIGN_MASTER.md)（最高层设计；技术细节仍以 ADR 与 `docs/PROJECT_FACTS.md` 为准）。
+
 当前状态：
 
 > **2026-11-28 状态更正**：
