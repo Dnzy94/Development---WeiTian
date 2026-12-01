@@ -302,7 +302,7 @@ namespace Weitian.Unity
                 if (Tuned) bark = kv.Key == "Bark_DeadTree" ? new Color(0.62f, 0.50f, 0.42f) : new Color(0.42f, 0.32f, 0.25f);   // C / D：树干深褐
                 m.SetColor("_BarkTint", Color.Lerp(bark, bark * new Color(0.9f, 0.92f, 0.95f), p.snow));
                 m.SetFloat("_Snow", snow);
-                m.SetFloat("_SnowMax", 0.6f);
+                m.SetFloat("_SnowMax", 0.74f);   // 016 阶段 4.1：0.6 → 0.74，冬季近景树上雪更明显（仍露出下层深绿）
                 m.SetColor("_SnowColor", snowColor);
             }
             _palette = p;

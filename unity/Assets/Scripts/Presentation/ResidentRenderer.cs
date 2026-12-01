@@ -126,14 +126,19 @@ namespace Weitian.Unity
         /// </summary>
         public static void Clothes(int household, out Color main, out Color trim)
         {
+            // 016 阶段 4.1：提高饱和度与明度，并避开草地 / 泥土的黄绿、土褐色，让人物在地面上一眼分得出（仍是植物染的土布色系）
             Color[] pal =
             {
-                new Color(0.22f, 0.30f, 0.52f), new Color(0.72f, 0.56f, 0.24f), new Color(0.62f, 0.27f, 0.18f), new Color(0.40f, 0.46f, 0.24f),
-                new Color(0.36f, 0.45f, 0.55f), new Color(0.46f, 0.26f, 0.22f), new Color(0.32f, 0.44f, 0.42f), new Color(0.70f, 0.64f, 0.50f),
+                new Color(0.20f, 0.33f, 0.66f), new Color(0.88f, 0.66f, 0.20f), new Color(0.74f, 0.22f, 0.16f), new Color(0.88f, 0.84f, 0.72f),
+                new Color(0.16f, 0.52f, 0.54f), new Color(0.34f, 0.28f, 0.56f), new Color(0.40f, 0.52f, 0.74f), new Color(0.90f, 0.46f, 0.20f),
+            };
+            Color[] trims =
+            {
+                new Color(0.22f, 0.18f, 0.16f), new Color(0.30f, 0.24f, 0.40f), new Color(0.18f, 0.26f, 0.38f), new Color(0.40f, 0.22f, 0.14f),
             };
             int h = Mathf.Max(0, household);
             main = pal[(h * 5 + 3) % pal.Length];
-            trim = pal[(h * 3 + 6) % pal.Length] * 0.7f;
+            trim = trims[(h * 3 + 1) % trims.Length];
             trim.a = 1f;
         }
 

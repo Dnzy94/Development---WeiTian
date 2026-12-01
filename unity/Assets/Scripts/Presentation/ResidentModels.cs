@@ -71,6 +71,12 @@ namespace Weitian.Unity
             if (anim == null) anim = g.GetComponentInChildren<Animation>();
             if (anim != null) ClipNames(anim);
             MergeParts(k, g);
+            foreach (Renderer r in g.GetComponentsInChildren<Renderer>(true))
+            {
+                Material[] ms = r.sharedMaterials;
+                for (int i = 0; i < ms.Length; i++) ms[i] = Corrected(ms[i]);
+                r.sharedMaterials = ms;
+            }
             if (!_scale.TryGetValue(k, out scale))
             {
                 SampleIdle(anim);
@@ -134,6 +140,27 @@ namespace Weitian.Unity
                 }
             }
             return holder;
+        }
+
+        private static readonly Dictionary<Material, Material> _corrected = new Dictionary<Material, Material>();
+
+        /// <summary>
+        /// 016 阶段 4.1：FBX 里的材质颜色是 Blender 的线性空间数值，本项目是 Gamma 颜色空间，原样用会整体发暗发闷（皮肤、帽子、鞋都像蒙了一层灰）。
+        /// 这里每个材质复制一次，颜色换算到 Gamma 空间，并压低高光（布料、皮肤不该反光）。名字保持不变（户色替换按材质名）。
+        /// </summary>
+        private static Material Corrected(Material m)
+        {
+            if (m == null) return null;
+            Material c;
+            if (_corrected.TryGetValue(m, out c)) return c;
+            if (_corrected.ContainsValue(m)) return m;
+            c = new Material(m);
+            c.name = m.name;
+            if (c.HasProperty("_Color")) c.color = m.color.gamma;
+            if (c.HasProperty("_Glossiness")) c.SetFloat("_Glossiness", 0.08f);
+            if (c.HasProperty("_Metallic")) c.SetFloat("_Metallic", 0f);
+            _corrected[m] = c;
+            return c;
         }
 
         private static bool Has(string[] names, string n)

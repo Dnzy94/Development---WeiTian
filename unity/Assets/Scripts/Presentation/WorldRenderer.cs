@@ -256,6 +256,7 @@ namespace Weitian.Unity
             BuildRoads();
             foreach (System.Action a in _pendingProps) a();   // 015：细节物件要避开道路，所以等道路算好再摆
             if (_modelsOk) BuildPlazaProps();
+            if (_modelsOk) BuildBridges();
             _pendingProps.Clear();
             PrepareSpeciesFields();
             // 016 树的外观比选：trees.style = A（015 团块树）/ B（016 原样）/ C（调整版）/ D（混合版）；测试用 -weitianTreeStyle X 覆盖
@@ -718,7 +719,10 @@ namespace Weitian.Unity
             g.transform.SetParent(parent, false);
             g.AddComponent<MeshFilter>().sharedMesh = b.Build(name);
             MeshRenderer mr = g.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = PlaceholderWorld.Colored(color);
+            Material m = new Material(PlaceholderWorld.Base());   // 016 阶段 4.1：哑光（共用的占位材质有高光，石头像金属球）
+            m.color = color;
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.05f);
+            mr.sharedMaterial = m;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         }
 
@@ -1741,7 +1745,7 @@ namespace Weitian.Unity
                     v.Add(new Vector3(x, y, z));
                     // 一种林冠色，逐点明暗斑驳（顶点间平滑过渡，像一棵棵树冠）叠加大片的深浅；积雪少（冬季仍是深色林海，与地图内的树林一致）
                     float g = 0.12f + 0.45f * ValueNoise(x / 60f, z / 60f, 95) + 0.43f * Hash01(i, j, 99);
-                    col.Add(VisualMeshes.FoliageTint(PalCanopyA, g, 0.3f));
+                    col.Add(VisualMeshes.FoliageTint(PalCanopyA, g, 0.75f));   // 016 阶段 4.1：0.3 → 0.75，冬季远景林冠也有雪
                 }
             List<int> tris = new List<int>();
             for (int j = 0; j < nz - 1; j++)
@@ -2150,6 +2154,81 @@ namespace Weitian.Unity
                 mr.sharedMaterial = MegaKit.Mat(part.Key);
             }
             _dockCount++;
+        }
+
+        private int _bridgeCount;
+        /// <summary>016 阶段 4.1：桥的座数（测试工具报告用）。</summary>
+        public int BridgeCount { get { return _bridgeCount; } }
+
+        /// <summary>
+        /// 016 阶段 4.1：道路真正渡河的地方（路线中间有水格、两头都是陆地）架一座木桥，与码头同一套木板与桩。
+        /// 只看路线（Runtime 的表现层路线），不改路线本身；终点就在水格上的路（Core 把仓储放进了河里）不架桥，那是 Core 的问题，另行报告。
+        /// </summary>
+        private void BuildBridges()
+        {
+            Vector2 tile = FloorTileSize();
+            if (tile.x <= 0.1f) return;
+            MegaKit.Assembly a = new MegaKit.Assembly();
+            HashSet<long> done = new HashSet<long>();
+            foreach (int[] road in _world.Roads)
+            {
+                for (int i = 1; i + 1 < road.Length; i++)
+                {
+                    if (!_world.IsWater(road[i]) || _world.IsWater(road[i - 1])) continue;
+                    int j = i;
+                    while (j + 1 < road.Length && _world.IsWater(road[j + 1])) j++;
+                    if (j + 1 >= road.Length) break;   // 终点在水里：不架桥
+                    long key = ((long)Mathf.Min(road[i - 1], road[j + 1]) << 32) | (uint)Mathf.Max(road[i - 1], road[j + 1]);
+                    if (done.Add(key)) { BridgeSpan(a, tile, road, i - 1, j + 1); _bridgeCount++; }
+                    i = j;
+                }
+            }
+            if (_bridgeCount == 0) return;
+            MegaKit.Built built = a.Build("Bridges");
+            Transform parent = new GameObject("Bridges (presentation)").transform;
+            parent.SetParent(_objectsRoot, false);
+            foreach (KeyValuePair<string, Mesh> part in built.Parts)
+            {
+                GameObject c = new GameObject(part.Key);
+                c.transform.SetParent(parent, false);
+                c.AddComponent<MeshFilter>().sharedMesh = part.Value;
+                MeshRenderer mr = c.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = MegaKit.Mat(part.Key);
+            }
+        }
+
+        /// <summary>
+        /// 从陆地格 road[from] 到陆地格 road[to] 架一座直桥（不按网格折线走，免得桥在河里拐直角）：沿两格中心的连线找画出来的水面范围，
+        /// 两头各伸到岸上 2.5 m，桥面略高出水面，两侧每 2.4 m 一根桩。
+        /// </summary>
+        private void BridgeSpan(MegaKit.Assembly a, Vector2 tile, int[] road, int from, int to)
+        {
+            Vector3 A = CellCenter(road[from]), B = CellCenter(road[to]), d = B - A;
+            float total = d.magnitude;
+            if (total < 0.1f) return;
+            Vector3 dir = d / total;
+            float t0 = -1f, t1 = -1f;
+            for (float t = 0f; t <= total; t += 0.5f)
+            {
+                Vector3 p = A + dir * t;
+                if (!NearWater(p.x, p.z, 0f)) continue;
+                if (t0 < 0f) t0 = t;
+                t1 = t;
+            }
+            if (t0 < 0f) return;
+            t0 = Mathf.Max(0f, t0 - 2.5f); t1 = Mathf.Min(total, t1 + 2.5f);
+            Vector3 p0 = A + dir * t0;
+            float len = t1 - t0;
+            const float deck = 0.45f, halfW = 1.3f;
+            float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            int nz = Mathf.CeilToInt(len / tile.y), nx = Mathf.Max(1, Mathf.RoundToInt(2f * halfW / tile.x));
+            for (int iz = 0; iz < nz; iz++)
+                for (int ix = 0; ix < nx; ix++)
+                    a.Add("Floor_WoodDark", p0 + rot * new Vector3(-halfW + (ix + 0.5f) * (2f * halfW / nx), deck, (iz + 0.5f) * len / nz), yaw);
+            for (float z = 0f; z <= len + 0.01f; z += 2.4f)
+                for (int side = -1; side <= 1; side += 2)
+                    a.Add("Corner_ExteriorWide_Wood", p0 + rot * new Vector3(side * (halfW + 0.1f), deck - 1.5f, z), yaw, 0.6f);
         }
 
         private Vector2 _floorTile = new Vector2(-1f, -1f);

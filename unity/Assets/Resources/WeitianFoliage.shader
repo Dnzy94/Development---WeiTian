@@ -26,6 +26,7 @@ Shader "Weitian/Foliage"
         {
             float4 vcol;
             float3 wn;
+            float3 worldPos;
         };
 
         void vert(inout appdata_full v, out Input o)
@@ -41,7 +42,14 @@ Shader "Weitian/Foliage"
             float3 c = _Pal[idx].rgb * (0.80 + 0.40 * IN.vcol.g);
             // 侧面与下半部略暗（没有实时阴影时也有体积感）
             c *= lerp(0.62, 1.0, smoothstep(-0.5, 0.85, IN.wn.y));
-            float s = _Snow * IN.vcol.b * smoothstep(0.45, 0.90, IN.wn.y);
+            // 016 阶段 4.1：雪也落在陡的圆锥侧面（针叶树圆锥侧面法线 y 只有 0.3–0.5，原来 0.45–0.90 的门槛让远景针叶林冬天几乎没雪）；
+            // 按世界坐标的块状噪声让雪边不齐；上限 0.80，下半部与背阴面仍露深色，树形看得出来。另整体蒙一层很淡的霜。
+            float2 q = floor(IN.worldPos.xz * 0.9 + IN.worldPos.y * 0.7);
+            float n = frac(sin(dot(q, float2(12.9898, 78.233))) * 43758.5453);
+            float up = smoothstep(0.12, 0.80, IN.wn.y);
+            float s = _Snow * IN.vcol.b * up * lerp(0.60, 1.0, n);
+            s = min(s, 0.80);
+            c = lerp(c, _SnowColor.rgb, _Snow * IN.vcol.b * 0.07);
             o.Albedo = lerp(c, _SnowColor.rgb, s);
             o.Alpha = 1;
         }

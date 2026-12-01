@@ -72,6 +72,18 @@ namespace Weitian.Unity
                 Application.Quit(0);
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-weitianCapturePlaces") >= 0)
+            {
+                yield return PlaceShots(host, world, cam, res);
+                Application.Quit(0);
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-weitianCaptureResident") >= 0)
+            {
+                yield return ResidentShots(host, world, cam, res);
+                Application.Quit(0);
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-weitianMeasure") >= 0)
             {
                 yield return Measure(host, world, cam, res);
@@ -133,6 +145,119 @@ namespace Weitian.Unity
         /// 016：同步截图。等到这一帧画完（WaitForEndOfFrame），读出屏幕、立刻写 PNG。
         /// ScreenCapture.CaptureScreenshot 是异步写文件的，帧时间不稳时会拍到别的视角（016 阶段 2 实际遇到过）。
         /// </summary>
+        /// <summary>
+        /// 016 阶段 4.1 诊断：对准一个居民，按几个相机高度截图并裁出人物周围，再在 12 m 处逐项替换（8x MSAA、关阴影、关雾、哑光材质）对比，
+        /// 找近景"朦"的原因。另把人物材质参数与屏幕上的人物像素高度写进 txt。
+        /// </summary>
+        private IEnumerator ResidentShots(RuntimeHost host, WorldRenderer world, TopDownCamera cam, string res)
+        {
+            int now = (int)(host.Session.Simulation.Tick / host.Session.TicksPerDay);
+            if (119 > now) host.Session.StepDays(119 - now);
+            for (int f = 0; f < 30; f++) yield return null;
+            StringBuilder o = new StringBuilder();
+            Transform target = null;
+            Vector3 c = world.HasFire ? world.FirePosition : world.CellCenter(world.World.CenterCell);
+            float best = float.MaxValue;
+            foreach (Transform t in FindObjectsByType<Transform>(FindObjectsSortMode.None))
+                if (t.name.StartsWith("Resident #") && (t.position - c).sqrMagnitude < best && t.GetComponentInChildren<SkinnedMeshRenderer>(true) != null) { best = (t.position - c).sqrMagnitude; target = t; }
+            if (target == null) { File.WriteAllText(Path.Combine(_dir, _tag + "-resident.txt"), "no resident"); yield break; }
+            foreach (Renderer r in target.GetComponentsInChildren<Renderer>(true))
+            {
+                o.Append("renderer ").Append(r.name).Append(' ').Append(r.GetType().Name).Append(" active ").Append(r.gameObject.activeInHierarchy).Append('\n');
+                foreach (Material m in r.sharedMaterials)
+                    if (m != null) o.Append("  mat ").Append(m.name).Append(" shader ").Append(m.shader.name).Append(" color ").Append(m.HasProperty("_Color") ? m.color.ToString() : "-")
+                        .Append(" tex ").Append(m.mainTexture == null ? "none" : m.mainTexture.name + " " + m.mainTexture.width).Append(" gloss ").Append(m.HasProperty("_Glossiness") ? m.GetFloat("_Glossiness").ToString("0.00") : "-")
+                        .Append(" metal ").Append(m.HasProperty("_Metallic") ? m.GetFloat("_Metallic").ToString("0.00") : "-").Append('\n');
+                if (r is SkinnedMeshRenderer) { SkinnedMeshRenderer sk = (SkinnedMeshRenderer)r; o.Append("  mesh ").Append(sk.sharedMesh.name).Append(" verts ").Append(sk.sharedMesh.vertexCount).Append(" tris ").Append(sk.sharedMesh.triangles.Length / 3).Append(" quality ").Append(sk.quality).Append('\n'); }
+            }
+            o.Append("quality ").Append(QualitySettings.names[QualitySettings.GetQualityLevel()]).Append(" AA ").Append(QualitySettings.antiAliasing).Append(" screen ").Append(Screen.width).Append('x').Append(Screen.height).Append(" fov ").Append(Camera.main.fieldOfView).Append('\n');
+            float[] heights = { 8f, 12f, 18f, 30f, 60f, 120f };
+            foreach (float h in heights) { yield return ResidentShot(cam, target, h, "h" + h.ToString("000"), o); }
+            // 12 m 处逐项对比
+            int aa = QualitySettings.antiAliasing;
+            QualitySettings.antiAliasing = 8;
+            yield return ResidentShot(cam, target, 12f, "h012-msaa8", o);
+            QualitySettings.antiAliasing = aa;
+            Light sun = RenderSettings.sun != null ? RenderSettings.sun : FindAnyObjectByType<Light>();
+            LightShadows ls = sun != null ? sun.shadows : LightShadows.None;
+            if (sun != null) sun.shadows = LightShadows.None;
+            yield return ResidentShot(cam, target, 12f, "h012-noshadow", o);
+            if (sun != null) sun.shadows = ls;
+            bool fog = RenderSettings.fog;
+            RenderSettings.fog = false;
+            yield return ResidentShot(cam, target, 12f, "h012-nofog", o);
+            RenderSettings.fog = fog;
+            List<KeyValuePair<Renderer, Material[]>> keep = new List<KeyValuePair<Renderer, Material[]>>();
+            foreach (Renderer r in target.GetComponentsInChildren<Renderer>(true))
+            {
+                keep.Add(new KeyValuePair<Renderer, Material[]>(r, r.sharedMaterials));
+                Material[] ms = r.materials;
+                foreach (Material m in ms) { if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.1f); if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f); }
+                r.materials = ms;
+            }
+            yield return ResidentShot(cam, target, 12f, "h012-matte", o);
+            foreach (KeyValuePair<Renderer, Material[]> kv in keep) kv.Key.sharedMaterials = kv.Value;
+            File.WriteAllText(Path.Combine(_dir, _tag + "-resident.txt"), o.ToString());
+        }
+
+        /// <summary>
+        /// 016 阶段 4.1 诊断：按 Core 格坐标截地形问题的位置。参数 -weitianCapturePlaces "名字:x,y;名字:x,y"（格坐标），每处 30 m 与 60 m 两张；
+        /// 另截一张整村远景。用夏天（第 120 天），地面最容易看清。
+        /// </summary>
+        private IEnumerator PlaceShots(RuntimeHost host, WorldRenderer world, TopDownCamera cam, string res)
+        {
+            int now = (int)(host.Session.Simulation.Tick / host.Session.TicksPerDay);
+            if (119 > now) host.Session.StepDays(119 - now);
+            for (int f = 0; f < 30; f++) yield return null;
+            string[] args = Environment.GetCommandLineArgs();
+            string spec = "";
+            for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "-weitianCapturePlaces") spec = args[i + 1];
+            foreach (string item in spec.Split(';'))
+            {
+                string[] kv = item.Split(':');
+                if (kv.Length != 2) continue;
+                string[] xy = kv[1].Split(',');
+                int cell = int.Parse(xy[1]) * world.World.Width + int.Parse(xy[0]);
+                foreach (float h in new[] { 30f, 60f })
+                {
+                    if (cam != null) cam.LookAt(world.CellCenter(cell), h);
+                    for (int f = 0; f < 20; f++) yield return null;
+                    yield return new WaitForSecondsRealtime(0.4f);
+                    yield return Shot(Path.Combine(_dir, _tag + "-place-" + kv[0] + "-h" + h.ToString("000") + "-" + res + ".png"));
+                }
+            }
+            if (cam != null) cam.LookAt(world.CellCenter(world.World.CenterCell), world.FarViewHeight());
+            for (int f = 0; f < 20; f++) yield return null;
+            yield return new WaitForSecondsRealtime(0.4f);
+            yield return Shot(Path.Combine(_dir, _tag + "-place-village-far-" + res + ".png"));
+        }
+
+        private IEnumerator ResidentShot(TopDownCamera cam, Transform target, float h, string label, StringBuilder o)
+        {
+            Vector3 p = target.position;
+            if (cam != null) cam.LookAt(p, h);
+            for (int f = 0; f < 15; f++) yield return null;
+            yield return new WaitForSecondsRealtime(0.3f);
+            p = target.position;
+            Camera c = Camera.main;
+            Vector3 s0 = c.WorldToScreenPoint(p), s1 = c.WorldToScreenPoint(p + Vector3.up * 1.8f * target.localScale.y);
+            float px = Mathf.Abs(s1.y - s0.y);
+            o.Append(label).Append(": camera height ").Append(cam.Height.ToString("0.0")).Append(" pitch ").Append(cam.Pitch.ToString("0.0")).Append(" distance ").Append(Vector3.Distance(c.transform.position, p).ToString("0.0"))
+                .Append(" m, resident scale ").Append(target.localScale.y.ToString("0.00")).Append(", resident height on screen ").Append(px.ToString("0")).Append(" px\n");
+            yield return new WaitForEndOfFrame();
+            Texture2D t = ScreenCapture.CaptureScreenshotAsTexture();
+            int half = Mathf.Clamp(Mathf.RoundToInt(px * 1.2f), 24, 400);
+            int cx = Mathf.RoundToInt((s0.x + s1.x) * 0.5f), cy = Mathf.RoundToInt((s0.y + s1.y) * 0.5f);
+            int x0 = Mathf.Clamp(cx - half, 0, t.width - 1), y0 = Mathf.Clamp(cy - half, 0, t.height - 1);
+            int w = Mathf.Min(2 * half, t.width - x0), hh = Mathf.Min(2 * half, t.height - y0);
+            Texture2D crop = new Texture2D(w, hh, TextureFormat.RGBA32, false);
+            crop.SetPixels(t.GetPixels(x0, y0, w, hh));
+            crop.Apply();
+            File.WriteAllBytes(Path.Combine(_dir, _tag + "-resident-" + label + ".png"), crop.EncodeToPNG());
+            File.WriteAllBytes(Path.Combine(_dir, _tag + "-resident-" + label + "-full.png"), t.EncodeToPNG());
+            Destroy(t); Destroy(crop);
+        }
+
         private static IEnumerator Shot(string path)
         {
             yield return new WaitForEndOfFrame();

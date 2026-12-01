@@ -61,10 +61,12 @@ Shader "Weitian/Tree"
             {
                 // 树叶面片：积雪与"从哪一面看"无关（远处面片从高处烘、近处真模型从低处看，两者要一样）：
                 // 面片越平越容易积雪；越靠树顶越多；每片叶枝外侧（uv.y 大）积雪、靠树干的里侧露绿；上限 _SnowMax，保证看得到绿色
-                float flat = smoothstep(0.30, 0.85, abs(normalize(IN.worldNormal).y));
-                float outer = smoothstep(0.55, 0.95, IN.uv_MainTex.y);
-                float top = smoothstep(0.45, 1.0, frac);
-                s = _Snow * saturate(flat * outer * 0.75 + top * outer * 0.25) * lerp(0.5, 1.0, frac);
+                // 016 阶段 4.1：针叶树的叶枝面片多是下垂、接近竖直的，原门槛（平 0.30–0.85、外侧 0.55–0.95）下几乎没雪，近景松树冬天仍是深绿、
+                // 与远景已积雪的圆锥接不上；放宽门槛，并加一层与朝向无关的薄霜（0.15），让近景也一眼是雪季，同时仍露出叶枝里侧的深绿
+                float flat = smoothstep(0.10, 0.70, abs(normalize(IN.worldNormal).y));
+                float outer = smoothstep(0.30, 0.90, IN.uv_MainTex.y);
+                float top = smoothstep(0.35, 1.0, frac);
+                s = _Snow * saturate(flat * outer * 0.85 + top * outer * 0.35 + 0.15) * lerp(0.6, 1.0, frac);
                 s = min(s, _SnowMax);
             }
             else
