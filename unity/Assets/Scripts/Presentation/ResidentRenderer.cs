@@ -23,7 +23,16 @@ namespace Weitian.Unity
         private sealed class Body
         {
             public GameObject Root;
-            public Renderer Torso;
+            /// <summary>016 阶段 4：人物模型（或程序人形）的实例；朝向只转它，Root 只管位置和缩放。</summary>
+            public Transform Model;
+            public Animation Anim;
+            /// <summary>近景蒙皮模型与远景静态替身（没有替身时为空）。</summary>
+            public GameObject Skinned, Static;
+            public bool Far;
+            public string Playing = "";
+            public Vector3 LastPos;
+            public bool HasLastPos;
+            public float Yaw;
             public GameObject Marker;
             public ResidentStatus Status = (ResidentStatus)(-1);
             public bool Child;
@@ -36,6 +45,8 @@ namespace Weitian.Unity
 
         /// <summary>015：模型原高 1.60 m；放大 1.125 倍到 1.80 m（门洞 2.25 m 的 0.8 倍）。远景放大后最高 4 m。</summary>
         public const float BaseHeight = 1.60f, BodyScale = 1.125f, MaxFarHeight = 4f;
+        /// <summary>016 阶段 4：远景放大倍数超过它时，居民换成静态替身。</summary>
+        private const float FarStaticLod = 1.05f;
         public int Count { get { return _bodies.Count; } }
 
         private void Start()
@@ -89,12 +100,51 @@ namespace Weitian.Unity
             Body b = new Body();
             b.Root = new GameObject("Resident #" + r.ResidentId);
             b.Root.transform.SetParent(_root, false);
-            GameObject torso = PlaceholderWorld.Block(PrimitiveType.Capsule, b.Root.transform, Vector3.zero, new Vector3(0.55f, 1.25f, 0.45f), Color.grey, true);
-            torso.AddComponent<WorldSelectable>().SetResident(r.ResidentId);
-            b.Torso = torso.GetComponent<Renderer>();
-            GameObject head = PlaceholderWorld.Block(PrimitiveType.Sphere, b.Root.transform, new Vector3(0, 1.22f, 0), new Vector3(0.38f, 0.38f, 0.38f), new Color(0.86f, 0.72f, 0.58f), true);
-            head.AddComponent<WorldSelectable>().SetResident(r.ResidentId);
+            // 点选：根节点上一个胶囊碰撞体（不渲染），与身高一致；随根节点一起按远景规则缩放
+            CapsuleCollider cc = b.Root.AddComponent<CapsuleCollider>();
+            cc.center = new Vector3(0f, BaseHeight * 0.5f, 0f);
+            cc.height = BaseHeight;
+            cc.radius = 0.38f;
+            b.Root.AddComponent<WorldSelectable>().SetResident(r.ResidentId);
+            Color main, trim;
+            Clothes(r.HouseholdId, out main, out trim);
+            ResidentModels.Kind kind = ResidentModels.Pick(r.ResidentId);
+            GameObject model = ResidentModels.Instantiate(kind, b.Root.transform, main, trim, Hash01(r.ResidentId, 9));
+            if (model == null) model = ResidentModels.Procedural(b.Root.transform, main, trim);
+            b.Model = model.transform;
+            AnimationHolder ah = model.GetComponent<AnimationHolder>();
+            b.Anim = ah != null ? ah.Anim : null;
+            if (ah != null) { b.Skinned = ah.Skinned; b.Static = ah.Static; }
+            b.Yaw = Hash01(r.ResidentId, 5) * 360f;
+            b.Model.localRotation = Quaternion.Euler(0f, b.Yaw + ResidentModels.ModelYaw, 0f);
             return b;
+        }
+
+        /// <summary>
+        /// 016 阶段 4：衣服颜色按户区分（确定性：家户编号 → 调色板）。乡村的土布色：靛蓝、赭黄、铁锈红、橄榄绿、石板蓝、栗色、青灰、麻色；
+        /// 第二色是同一户的深一档（裤子 / 背心）。
+        /// </summary>
+        public static void Clothes(int household, out Color main, out Color trim)
+        {
+            Color[] pal =
+            {
+                new Color(0.22f, 0.30f, 0.52f), new Color(0.72f, 0.56f, 0.24f), new Color(0.62f, 0.27f, 0.18f), new Color(0.40f, 0.46f, 0.24f),
+                new Color(0.36f, 0.45f, 0.55f), new Color(0.46f, 0.26f, 0.22f), new Color(0.32f, 0.44f, 0.42f), new Color(0.70f, 0.64f, 0.50f),
+            };
+            int h = Mathf.Max(0, household);
+            main = pal[(h * 5 + 3) % pal.Length];
+            trim = pal[(h * 3 + 6) % pal.Length] * 0.7f;
+            trim.a = 1f;
+        }
+
+        private static float Hash01(int a, int b)
+        {
+            unchecked
+            {
+                uint h = (uint)a * 0x9E3779B1u ^ (uint)b * 0x85EBCA77u;
+                h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+                return (h & 0xFFFFFF) / 16777216f;
+            }
         }
 
         private void Apply(Body b, ResidentViewModel r)
@@ -102,7 +152,6 @@ namespace Weitian.Unity
             if (b.Status != r.Status)
             {
                 b.Status = r.Status;
-                b.Torso.sharedMaterial = PlaceholderWorld.Colored(StatusColor(r.Status));
                 if (b.Marker != null) { Destroy(b.Marker); b.Marker = null; }
                 if (r.Status == ResidentStatus.Teacher)
                     b.Marker = PlaceholderWorld.Block(PrimitiveType.Sphere, b.Root.transform, b.Root.transform.position + new Vector3(0, 1.75f, 0), new Vector3(0.22f, 0.22f, 0.22f), new Color(0.95f, 0.80f, 0.20f), false);
@@ -197,8 +246,49 @@ namespace Weitian.Unity
                 b.Root.transform.position = pos;
                 float scale = (b.Child ? 0.65f : 1f) * BodyScale * lod;
                 b.Root.transform.localScale = new Vector3(scale, scale, scale);
+                bool far = lod > FarStaticLod && b.Static != null;
+                if (far != b.Far)
+                {
+                    // 016 阶段 4：相机高过放大阈值就换成静态替身（不蒙皮、不播动画）；回到近景时重新播当前动作
+                    b.Far = far;
+                    b.Skinned.SetActive(!far);
+                    b.Static.SetActive(far);
+                    if (!far) b.Playing = "";
+                }
+                Pose(b, pos, phase);
             }
             MarkSelected(lod);
+        }
+
+        /// <summary>
+        /// 016 阶段 4：动作与朝向（只是画面）。这一帧在路线上移动了就走路并面朝前进方向；停着时，在工作点且 Core 状态是 Working 的人做"干活"动作，
+        /// 其余待机。动作速度随画面上的移动速度变化（快进时走得快），暂停时位置不变所以待机。
+        /// </summary>
+        private void Pose(Body b, Vector3 pos, int phase)
+        {
+            float dt = Mathf.Max(1e-4f, Time.unscaledDeltaTime);
+            Vector3 d = b.HasLastPos ? pos - b.LastPos : Vector3.zero;
+            d.y = 0f;
+            b.LastPos = pos;
+            b.HasLastPos = true;
+            float speed = d.magnitude / dt;
+            bool moving = speed > 0.05f && speed < 400f;
+            if (moving)
+            {
+                float want = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+                b.Yaw = Mathf.MoveTowardsAngle(b.Yaw, want, 540f * dt);
+                b.Model.localRotation = Quaternion.Euler(0f, b.Yaw + ResidentModels.ModelYaw, 0f);
+            }
+            if (b.Anim == null || b.Far) return;
+            string clip = moving ? ResidentModels.Walk : phase == 2 && b.Status == ResidentStatus.Working ? ResidentModels.Work : ResidentModels.Idle;
+            AnimationState st = clip == null ? null : b.Anim[clip];
+            if (st == null) return;
+            st.speed = moving ? Mathf.Clamp(speed / 1.4f, 0.6f, 2.5f) : 1f;
+            if (b.Playing != clip)
+            {
+                if (b.Playing == "") b.Anim.Play(clip); else b.Anim.CrossFade(clip, 0.2f);
+                b.Playing = clip;
+            }
         }
 
         private SelectionController _selection;

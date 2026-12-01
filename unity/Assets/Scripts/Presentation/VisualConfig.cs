@@ -115,6 +115,43 @@ namespace Weitian.Unity
             public float[] color = { 1.0f, 0.66f, 0.30f };
         }
 
+        /// <summary>016 阶段 4 冬季屋顶：露出瓦色的屋檐 / 屋脊占屋顶高度的比例（雪只盖中间朝上的坡面）。</summary>
+        [Serializable]
+        public sealed class RoofSnow
+        {
+            public float eave = 0.16f, ridge = 0.09f;
+        }
+
+        /// <summary>
+        /// 016 阶段 4 暖光（与 012 的暖窗同一个条件：秋冬、燃料档位不为空）：每扇窗外一团柔和的加色光晕（面向相机，远景放大到最少 minPixels 像素那么大，
+        /// 所以拉远也看得见），中心空地一堆篝火（火苗 + 光晕 + 地面暖色）。冬季另把环境光略压冷（coldAmbient），形成冷暖对比。
+        /// </summary>
+        [Serializable]
+        public sealed class WarmLight
+        {
+            public float windowGlowMeters = 1.6f;
+            public float windowGlowOpacity = 0.75f;
+            public float minPixels = 7f;
+            public float fireGlowMeters = 4.5f;
+            public float fireGroundRadius = 9f;
+            public float fireGroundStrength = 1.0f;
+            public float coldAmbient = 0.12f;
+            public float[] color = { 1.0f, 0.70f, 0.32f };
+        }
+
+        /// <summary>
+        /// 016 阶段 4 地图边缘：地图外再种一圈低细节的树冠（与 D 方案远景同样的圆冠 / 圆锥，不投影、不可点选），
+        /// 从装饰林外沿往外 bandMeters 米，密度从 startPer100m2 渐降到 endPer100m2，接上 012 的远景林冠网格，再由雾吞没。
+        /// </summary>
+        [Serializable]
+        public sealed class EdgeTrees
+        {
+            public bool enabled = true;
+            public float bandMeters = 360f;
+            public float startPer100m2 = 1.1f, endPer100m2 = 0.25f;
+            public float coniferShare = 0.55f;
+        }
+
         [Serializable]
         public sealed class Forest
         {
@@ -189,6 +226,9 @@ namespace Weitian.Unity
         public Props props = new Props();
         public DirtRing dirtRing = new DirtRing();
         public Glow glow = new Glow();
+        public RoofSnow roofSnow = new RoofSnow();
+        public WarmLight warmLight = new WarmLight();
+        public EdgeTrees edgeTrees = new EdgeTrees();
 
         /// <summary>015 地面近景细节（Provisional）：细节贴图平铺尺寸（米）、强度、淡出距离（米）；路边草丛的出现概率。</summary>
         [Serializable]

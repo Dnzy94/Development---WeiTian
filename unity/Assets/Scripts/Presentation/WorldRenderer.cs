@@ -67,12 +67,27 @@ namespace Weitian.Unity
         private readonly List<KeyValuePair<Renderer, Color>> _roofs = new List<KeyValuePair<Renderer, Color>>();
         private readonly List<Vector3> _chimneyTops = new List<Vector3>();
         private readonly List<Vector3> _housePositions = new List<Vector3>();
+        /// <summary>016 阶段 4：房屋窗户外的光晕位置（世界坐标，已沿墙外移）。</summary>
+        private readonly List<Vector3> _windowGlowSpots = new List<Vector3>();
+        private GameObject _warmRoot;
+        private Vector3 _firePos;
+        /// <summary>016 阶段 4：中心空地摊位的位置（篝火避开它们）。</summary>
+        private readonly List<Vector3> _plazaPropSpots = new List<Vector3>();
+        private bool _hasFire;
+        private int _windowGlowCount;
+        /// <summary>016 阶段 4：亮窗光晕数与篝火（测试工具报告用）。</summary>
+        public int WindowGlowCount { get { return _windowGlowCount; } }
+        public bool HasFire { get { return _hasFire; } }
+        public Vector3 FirePosition { get { return _firePos; } }
         private bool _windowsLit;
         private int _fuelBand = -1;
         // 014：MegaKit 模型建筑、细节物件、泥土圈、选中描边
         private bool _modelsOk;
         private Material[] _roofMats;
         private Material _roofSnowMat, _outlineMat;
+        /// <summary>016 阶段 4：冬季屋顶材质（Weitian/RoofSnow，按原瓦片材质各一份：瓦色不变，只盖一部分雪）。着色器缺失时回退到整块白顶。</summary>
+        private Shader _roofSnowShader;
+        private readonly Dictionary<Material, Material> _roofSnowFor = new Dictionary<Material, Material>();
         private readonly List<KeyValuePair<Renderer, Material>> _modelRoofs = new List<KeyValuePair<Renderer, Material>>();
         private readonly Dictionary<int, List<GameObject>> _outlines = new Dictionary<int, List<GameObject>>();
         private int _outlinedIndex = -1;
@@ -201,6 +216,10 @@ namespace Weitian.Unity
             _chunks.Clear();
             _chimneyTops.Clear();
             _housePositions.Clear();
+            _windowGlowSpots.Clear();
+            _plazaPropSpots.Clear();
+            _hasFire = false;
+            _warmRoot = null;
             _shadowStamps.Clear();
             _modelRoofs.Clear();
             _outlines.Clear();
@@ -269,6 +288,7 @@ namespace Weitian.Unity
             BuildRoadTufts();
             BuildEdge();
             BuildSmoke();
+            BuildWarmLights();
             BuildGlowMask();
             BuildDirtMask();
             BuildShadowMask();
@@ -399,6 +419,9 @@ namespace Weitian.Unity
                 _roofMats = new Material[tints.Length];
                 for (int i = 0; i < tints.Length; i++) { _roofMats[i] = new Material(tiles); _roofMats[i].color = tints[i]; _roofMats[i].enableInstancing = true; }
                 _roofSnowMat = new Material(PlaceholderWorld.Base());
+                _roofSnowShader = Resources.Load<Shader>("WeitianRoofSnow");
+                if (_roofSnowShader != null && !_roofSnowShader.isSupported) _roofSnowShader = null;
+                _roofSnowFor.Clear();
                 Shader ol = Resources.Load<Shader>("WeitianOutline");
                 if (ol == null) ol = Shader.Find("Weitian/Outline");
                 _outlineMat = ol != null ? new Material(ol) : null;
@@ -455,6 +478,14 @@ namespace Weitian.Unity
             RenderSettings.ambientSkyColor = VisualConfig.C(p.ambientSky);
             RenderSettings.ambientEquatorColor = VisualConfig.C(p.ambientEquator);
             RenderSettings.ambientGroundColor = VisualConfig.C(p.ambientGround);
+            if (_season == Season.Winter && _cfg.warmLight.coldAmbient > 0f)
+            {
+                // 016 阶段 4：冬季环境光略压暗、偏冷，雪地与暖窗形成冷暖对比（只改显示）
+                Color cold = new Color(0.82f, 0.90f, 1.08f);
+                float c = _cfg.warmLight.coldAmbient;
+                RenderSettings.ambientSkyColor = Color.Lerp(RenderSettings.ambientSkyColor, RenderSettings.ambientSkyColor * cold, c * 4f) * (1f - c);
+                RenderSettings.ambientEquatorColor = Color.Lerp(RenderSettings.ambientEquatorColor, RenderSettings.ambientEquatorColor * cold, c * 4f) * (1f - c);
+            }
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = VisualConfig.C(p.fog);
@@ -468,7 +499,7 @@ namespace Weitian.Unity
             {
                 _roofSnowMat.color = Color.Lerp(new Color(0.78f, 0.74f, 0.70f), snow, 0.85f);
                 bool snowy = p.snow > 0.45f;
-                foreach (KeyValuePair<Renderer, Material> r in _modelRoofs) r.Key.sharedMaterial = snowy ? _roofSnowMat : r.Value;
+                foreach (KeyValuePair<Renderer, Material> r in _modelRoofs) r.Key.sharedMaterial = snowy ? RoofSnowFor(r.Value, p.snow, snow) : r.Value;
             }
             _roadMat.color = Color.Lerp(VisualConfig.C(_cfg.dirt), snow, p.snow * 0.5f);
             _plazaMat.color = Color.Lerp(VisualConfig.C(_cfg.dirt) * 1.04f, snow, p.snow * 0.6f);
@@ -497,6 +528,198 @@ namespace Weitian.Unity
             _windowsLit = heatingSeason && _fuelBand > StoragePlayerView.BandEmpty;
             _windowMat.color = _windowsLit ? VisualConfig.C(_cfg.windowLit) : VisualConfig.C(_cfg.windowDark);
             if (_smoke != null) _smoke.SetActive(_windowsLit);
+            if (_warmRoot != null) _warmRoot.SetActive(_windowsLit);   // 016 阶段 4：窗户光晕与篝火火苗，同一个条件
+        }
+
+        /// <summary>016 阶段 4：某种瓦片材质对应的冬季材质（瓦片贴图与瓦色照旧，加不完整的积雪）。</summary>
+        private Material RoofSnowFor(Material tiles, float amount, Color snow)
+        {
+            if (_roofSnowShader == null) return _roofSnowMat;
+            Material m;
+            if (!_roofSnowFor.TryGetValue(tiles, out m))
+            {
+                m = new Material(_roofSnowShader);
+                m.name = tiles.name + " (snow)";
+                m.mainTexture = tiles.mainTexture;
+                m.mainTextureScale = tiles.mainTextureScale;
+                m.mainTextureOffset = tiles.mainTextureOffset;
+                m.SetColor("_Color", tiles.color);
+                _roofSnowFor[tiles] = m;
+            }
+            m.SetColor("_SnowColor", Color.Lerp(snow, new Color(0.80f, 0.84f, 0.92f), 0.25f));   // 屋顶的雪比地上略灰蓝一点，和地面的雪分得开
+            m.SetFloat("_Snow", Mathf.Clamp01(amount * 1.1f));
+            m.SetFloat("_Eave", _cfg.roofSnow.eave);
+            m.SetFloat("_Ridge", _cfg.roofSnow.ridge);
+            return m;
+        }
+
+        // ---------- 016 阶段 4：暖光（窗户光晕、篝火）----------
+
+        private static readonly Dictionary<Mesh, List<Vector3>> _windowCenters = new Dictionary<Mesh, List<Vector3>>();
+
+        private static int FindRoot(int[] parent, int x)
+        {
+            while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+            return x;
+        }
+
+        private static void Unite(int[] parent, int a, int b)
+        {
+            a = FindRoot(parent, a); b = FindRoot(parent, b);
+            if (a != b) parent[a] = b;
+        }
+
+        /// <summary>一个窗玻璃网格里每扇窗的中心（按三角形相连、且位置相同的顶点算同一扇窗；本地坐标）。</summary>
+        private static List<Vector3> WindowCenters(Mesh m)
+        {
+            List<Vector3> res;
+            if (_windowCenters.TryGetValue(m, out res)) return res;
+            res = new List<Vector3>();
+            Vector3[] v = m.vertices;
+            int[] t = m.triangles;
+            int[] parent = new int[v.Length];
+            for (int i = 0; i < v.Length; i++) parent[i] = i;
+            for (int i = 0; i + 2 < t.Length; i += 3) { Unite(parent, t[i], t[i + 1]); Unite(parent, t[i + 1], t[i + 2]); }
+            Dictionary<Vector3Int, int> byPos = new Dictionary<Vector3Int, int>();
+            for (int i = 0; i < v.Length; i++)
+            {
+                Vector3Int k = new Vector3Int(Mathf.RoundToInt(v[i].x * 100f), Mathf.RoundToInt(v[i].y * 100f), Mathf.RoundToInt(v[i].z * 100f));
+                int o;
+                if (byPos.TryGetValue(k, out o)) Unite(parent, i, o); else byPos[k] = i;
+            }
+            Dictionary<int, Vector4> sum = new Dictionary<int, Vector4>();
+            for (int i = 0; i < v.Length; i++)
+            {
+                int r = FindRoot(parent, i);
+                Vector4 a;
+                sum.TryGetValue(r, out a);
+                sum[r] = a + new Vector4(v[i].x, v[i].y, v[i].z, 1f);
+            }
+            foreach (Vector4 a in sum.Values) if (a.w > 0f) res.Add(new Vector3(a.x / a.w, a.y / a.w, a.z / a.w));
+            res.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y != b.y ? a.y.CompareTo(b.y) : a.z.CompareTo(b.z));
+            _windowCenters[m] = res;
+            return res;
+        }
+
+        /// <summary>房屋每扇窗外 0.45 m 处记一个光晕点（沿"窗中心 − 建筑中心"的水平方向外移）。</summary>
+        private void AddWindowSpots(Mesh glass, Transform building)
+        {
+            foreach (Vector3 lc in WindowCenters(glass))
+            {
+                Vector3 out0 = new Vector3(lc.x, 0f, lc.z);
+                out0 = out0.sqrMagnitude < 1e-4f ? Vector3.forward : out0.normalized;
+                _windowGlowSpots.Add(building.TransformPoint(lc + out0 * 0.45f));
+            }
+        }
+
+        private void GlowQuad(List<Vector3> v, List<Vector2> uv, List<Vector4> info, List<int> tris, Vector3 p, float meters, float minPx, float seed, float strength)
+        {
+            int b = v.Count;
+            v.Add(p); v.Add(p); v.Add(p); v.Add(p);
+            uv.Add(new Vector2(0, 0)); uv.Add(new Vector2(1, 0)); uv.Add(new Vector2(0, 1)); uv.Add(new Vector2(1, 1));
+            Vector4 inf = new Vector4(meters, minPx, seed, strength);
+            info.Add(inf); info.Add(inf); info.Add(inf); info.Add(inf);
+            tris.Add(b); tris.Add(b + 2); tris.Add(b + 1); tris.Add(b + 1); tris.Add(b + 2); tris.Add(b + 3);
+        }
+
+        /// <summary>
+        /// 016 阶段 4：中心空地的篝火（石圈 + 交叉木柴，常在；火苗与光晕只在暖窗亮时出现）与所有亮窗的光晕。
+        /// 篝火位置：从中心空地中心往外按（种子，角度）找第一个不压路、不压建筑、不下水的点（确定性，不进存档）。
+        /// 光晕是一张合并网格（Weitian/Glow，加色），随 ApplyWindows 一起亮灭；没有着色器时不画光晕（窗户本身仍是暖色）。
+        /// 项目里没有昼夜系统，所以"傍晚"不单独处理：与 012 的暖窗同一个条件（秋冬且燃料档位不为空）。
+        /// </summary>
+        private void BuildWarmLights()
+        {
+            VisualConfig.WarmLight wl = _cfg.warmLight;
+            Vector3 c = CellCenter(_world.CenterCell);
+            // 由内向外按圈找（中心格常有建筑，所以一直找到空地外沿 + 4 m）
+            float maxR = Mathf.Max(2f, _cfg.dirtRing.plazaRadius + 4f);
+            for (int ring = 0; ring <= 10 && !_hasFire; ring++)
+                for (int i = 0; i < 16 && !_hasFire; i++)
+                {
+                    float r = maxR * ring / 10f;
+                    float ang = (i / 16f + Hash01(ring, i, 431) * 0.06f) * Mathf.PI * 2f;
+                    float x = c.x + Mathf.Cos(ang) * r, z = c.z + Mathf.Sin(ang) * r;
+                    if (NearRoad(x, z, 1.6f) || NearAnyBuilding(x, z, 2.0f) || NearWater(x, z, 3f) || NearPlazaProp(x, z, 2.6f)) continue;
+                    _firePos = new Vector3(x, 0f, z);
+                    _hasFire = true;
+                }
+            if (!_hasFire) Debug.LogWarning("Weitian: no free spot for the plaza fire");
+            if (_hasFire)
+            {
+                VisualMeshes.MergedBuilder stones = new VisualMeshes.MergedBuilder(), logs = new VisualMeshes.MergedBuilder();
+                for (int k = 0; k < 9; k++)
+                {
+                    float a = k / 9f * Mathf.PI * 2f + Hash01(k, 3, 433) * 0.3f;
+                    Vector3 sp = _firePos + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 0.95f;
+                    float sz = 0.16f + 0.08f * Hash01(k, 5, 435);
+                    stones.AddEllipsoid(sp + Vector3.up * sz * 0.5f, new Vector3(sz * 1.3f, sz, sz * 1.1f), Hash01(k, 7, 437), 0f);
+                }
+                for (int k = 0; k < 4; k++)
+                {
+                    float a = k / 4f * Mathf.PI + 0.4f;
+                    Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 0.55f;
+                    logs.AddPrism(_firePos - d + Vector3.up * 0.12f, _firePos + d + Vector3.up * (0.12f + 0.08f * (k % 2)), 0.08f, 6);
+                }
+                GameObject pit = new GameObject("Fire pit (presentation)");
+                pit.transform.SetParent(_objectsRoot, false);
+                FirePitPart(pit.transform, "Fire stones", stones, new Color(0.46f, 0.44f, 0.42f));
+                FirePitPart(pit.transform, "Fire logs", logs, new Color(0.24f, 0.16f, 0.10f));
+            }
+
+            Shader gs = Resources.Load<Shader>("WeitianGlow");
+            if (gs == null || !gs.isSupported) { Debug.LogWarning("WeitianGlow shader missing; warm window halos disabled"); return; }
+            List<Vector3> v = new List<Vector3>();
+            List<Vector2> uv = new List<Vector2>();
+            List<Vector4> info = new List<Vector4>();
+            List<int> tris = new List<int>();
+            for (int i = 0; i < _windowGlowSpots.Count; i++)
+                GlowQuad(v, uv, info, tris, _windowGlowSpots[i], wl.windowGlowMeters, wl.minPixels, Hash01(i, 11, 439), wl.windowGlowOpacity);
+            _windowGlowCount = _windowGlowSpots.Count;
+            if (_hasFire)
+            {
+                GlowQuad(v, uv, info, tris, _firePos + Vector3.up * 0.9f, wl.fireGlowMeters, wl.minPixels * 2.2f, 0.37f, 0.4f);   // 大片暖光
+                GlowQuad(v, uv, info, tris, _firePos + Vector3.up * 0.55f, 0.9f, wl.minPixels * 0.9f, 0.71f, 1.1f);               // 火苗
+                GlowQuad(v, uv, info, tris, _firePos + Vector3.up * 0.4f, 0.45f, wl.minPixels * 0.5f, 0.13f, 1.5f);               // 火心
+            }
+            if (v.Count == 0) return;
+            Mesh m = new Mesh();
+            m.name = "Warm light halos";
+            m.SetVertices(v);
+            m.SetUVs(0, uv);
+            m.SetUVs(1, info);
+            m.SetTriangles(tris, 0);
+            m.RecalculateBounds();
+            Bounds bb = m.bounds;
+            bb.Expand(60f);   // 顶点都在光晕中心；面片在着色器里展开，包围盒要放大，免得被错误剔除
+            m.bounds = bb;
+            _warmRoot = new GameObject("Warm lights (presentation)");
+            _warmRoot.transform.SetParent(_objectsRoot, false);
+            _warmRoot.AddComponent<MeshFilter>().sharedMesh = m;
+            MeshRenderer mr = _warmRoot.AddComponent<MeshRenderer>();
+            Material gm = new Material(gs);
+            gm.SetColor("_Color", VisualConfig.C(wl.color));
+            mr.sharedMaterial = gm;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            _warmRoot.SetActive(false);
+        }
+
+        private bool NearPlazaProp(float x, float z, float margin)
+        {
+            foreach (Vector3 p in _plazaPropSpots) if ((p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) < margin * margin) return true;
+            return false;
+        }
+
+        private void FirePitPart(Transform parent, string name, VisualMeshes.MergedBuilder b, Color color)
+        {
+            if (b.VertexCount == 0) return;
+            GameObject g = new GameObject(name);
+            g.transform.SetParent(parent, false);
+            g.AddComponent<MeshFilter>().sharedMesh = b.Build(name);
+            MeshRenderer mr = g.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = PlaceholderWorld.Colored(color);
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         }
 
         private void BuildLight()
@@ -660,6 +883,21 @@ namespace Weitian.Unity
                         float k = (1f - d) * (1f - d);
                         int i = y * pw + x;
                         _glowMask[i] = Mathf.Min(1f, _glowMask[i] + k);
+                    }
+            }
+            // 016 阶段 4：篝火周围一圈更亮的暖色地面（同一张遮罩，亮灭条件相同）
+            if (_hasFire)
+            {
+                float fr = _cfg.warmLight.fireGroundRadius * pxPerM;
+                int fri = Mathf.CeilToInt(fr);
+                int fx = Mathf.RoundToInt(_firePos.x * pxPerM), fy = Mathf.RoundToInt(_firePos.z * pxPerM);
+                for (int y = Mathf.Max(0, fy - fri); y <= Mathf.Min(ph - 1, fy + fri); y++)
+                    for (int x = Mathf.Max(0, fx - fri); x <= Mathf.Min(pw - 1, fx + fri); x++)
+                    {
+                        float d = Mathf.Sqrt((x - fx) * (x - fx) + (y - fy) * (y - fy)) / fr;
+                        if (d >= 1f) continue;
+                        int i = y * pw + x;
+                        _glowMask[i] = Mathf.Min(1f, _glowMask[i] + (1f - d) * (1f - d) * _cfg.warmLight.fireGroundStrength * 3f);
                     }
             }
         }
@@ -1532,6 +1770,83 @@ namespace Weitian.Unity
             mr.sharedMaterial = _foliageMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _edgeTriangles = tris.Count / 3;
+            if (_cfg.edgeTrees.enabled) BuildEdgeTrees(root, e);
+        }
+
+        /// <summary>012 远景林冠网格在 (x, z) 处的高度（与 BuildEdge 的公式相同，不含网格插值）。</summary>
+        private float CanopyY(float x, float z, VisualConfig.Edge e)
+        {
+            float W = _world.Width * _cs, H = _world.Height * _cs;
+            float dx = Mathf.Max(0f, Mathf.Max(-x, x - W)), dz = Mathf.Max(0f, Mathf.Max(-z, z - H));
+            float d = Mathf.Max(dx, dz);
+            float ramp = Smooth(e.startCells, e.fullCells, d / _world.CellSizeM);
+            float bump = ValueNoise(x / 21f, z / 21f, 91) - 0.5f;
+            float hill = (ValueNoise(x / e.hillScale, z / e.hillScale, 93) - 0.3f) * e.hillHeight * Smooth(500f, 2000f, d);
+            return ramp <= 0f ? -2f : ramp * (e.canopyHeight + bump * 2f * e.bumpHeight) + Mathf.Max(0f, hill) - (1f - ramp) * 2f;
+        }
+
+        private int _edgeTreeCount;
+        /// <summary>016 阶段 4：地图外低细节树冠的棵数（测试工具报告用）。</summary>
+        public int EdgeTreeCount { get { return _edgeTreeCount; } }
+
+        /// <summary>
+        /// 016 阶段 4 地图边缘：装饰林（TreeSystem，地图外 skirtCells）外沿再往外 bandMeters 米，种一圈低细节树冠（圆锥 / 椭球，与 D 方案远景同一种画法和
+        /// 同一个季节调色板），露出远景林冠网格上半截，让地图外也是一棵棵的树，而不是一张平涂的面；密度由内向外渐降，最外面交给林冠网格与雾。
+        /// 位置由（种子无关的）坐标哈希决定，不进存档、不可点选、不投影；按 160 m 分块，便于视锥剔除。
+        /// </summary>
+        private void BuildEdgeTrees(Transform root, VisualConfig.Edge e)
+        {
+            VisualConfig.EdgeTrees et = _cfg.edgeTrees;
+            float W = _world.Width * _cs, H = _world.Height * _cs;
+            int skirtCells = Mathf.CeilToInt(_cfg.forest.skirtCells / Mathf.Max(0.05f, _k));
+            float start = Mathf.Max(0f, skirtCells * _cs - 20f), end = start + et.bandMeters;
+            const float step = 6f;
+            const float chunk = 160f;
+            Dictionary<long, VisualMeshes.MergedBuilder> sets = new Dictionary<long, VisualMeshes.MergedBuilder>();
+            int count = 0;
+            int n0 = Mathf.FloorToInt(-end / step), n1x = Mathf.CeilToInt((W + end) / step), n1z = Mathf.CeilToInt((H + end) / step);
+            for (int iz = n0; iz <= n1z; iz++)
+                for (int ix = n0; ix <= n1x; ix++)
+                {
+                    float x = (ix + 0.15f + 0.7f * Hash01(ix, iz, 501)) * step, z = (iz + 0.15f + 0.7f * Hash01(iz, ix, 503)) * step;
+                    float d = Mathf.Max(Mathf.Max(-x, x - W), Mathf.Max(-z, z - H));
+                    if (d < start || d > end) continue;
+                    float t = (d - start) / Mathf.Max(1f, end - start);
+                    float dens = Mathf.Lerp(et.startPer100m2, et.endPer100m2, t) * (0.7f + 0.6f * ValueNoise(x / 90f, z / 90f, 505));
+                    if (Hash01(ix, iz, 507) >= dens * step * step / 100f) continue;
+                    float h = 11f + 5f * Hash01(ix, iz, 509);
+                    float r = (2.6f + 1.8f * Hash01(iz, ix, 511)) * 1.2f;
+                    float baseY = CanopyY(x, z, e) - h * 0.5f;
+                    float j = 0.2f + 0.65f * Hash01(ix + 7, iz - 3, 513);
+                    long key = ((long)Mathf.FloorToInt(x / chunk) << 32) ^ (uint)Mathf.FloorToInt(z / chunk);
+                    VisualMeshes.MergedBuilder b;
+                    if (!sets.TryGetValue(key, out b)) { b = new VisualMeshes.MergedBuilder(); sets[key] = b; }
+                    Vector3 p = new Vector3(x, baseY, z);
+                    if (Hash01(ix - 5, iz + 9, 515) < et.coniferShare)
+                    {
+                        b.Tint = VisualMeshes.FoliageTint(PalConifer, j, 1f);
+                        b.AddCone(p + Vector3.up * h * 0.12f, r * 0.85f, h * 0.55f, 7, Hash01(ix, iz, 517));
+                        b.AddCone(p + Vector3.up * h * 0.42f, r * 0.62f, h * 0.58f, 7, Hash01(iz, ix, 519));
+                    }
+                    else
+                    {
+                        // 冬季的阔叶树在调色板里是枯树色，远看是灰褐的一团，与 D 方案远景一致
+                        b.Tint = VisualMeshes.FoliageTint(Hash01(ix, iz, 521) < 0.5f ? PalBroadA : PalCanopyA, j, 0.5f);
+                        b.AddEllipsoid(p + Vector3.up * h * 0.62f, new Vector3(r, h * 0.34f, r), Hash01(ix, iz, 523), 0.35f);
+                    }
+                    count++;
+                }
+            foreach (KeyValuePair<long, VisualMeshes.MergedBuilder> kv in sets)
+            {
+                GameObject g = new GameObject("Edge trees");
+                g.transform.SetParent(root, false);
+                g.AddComponent<MeshFilter>().sharedMesh = kv.Value.Build("Edge trees");
+                MeshRenderer mr = g.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = _foliageMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+            }
+            _edgeTreeCount = count;
         }
 
         private int _edgeTriangles;
@@ -1737,7 +2052,16 @@ namespace Weitian.Unity
                 MeshRenderer mr = c.AddComponent<MeshRenderer>();
                 mr.sharedMaterial = mat;
                 mr.shadowCastingMode = part.Key == "MI_WindowGlass" ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
-                if (part.Key == "MI_RoundTiles") _modelRoofs.Add(new KeyValuePair<Renderer, Material>(mr, mat));
+                if (part.Key == "MI_WindowGlass" && o.Kind == WorldObjectKind.House) AddWindowSpots(part.Value, g.transform);
+                if (part.Key == "MI_RoundTiles")
+                {
+                    _modelRoofs.Add(new KeyValuePair<Renderer, Material>(mr, mat));
+                    // 016 阶段 4：冬季屋顶着色器要知道这座屋顶的最低 / 最高（物体空间），用来留出屋檐和屋脊
+                    Bounds rb = part.Value.bounds;
+                    MaterialPropertyBlock rmpb = new MaterialPropertyBlock();
+                    rmpb.SetVector("_RoofY", new Vector4(rb.min.y, rb.max.y, 0f, 0f));
+                    mr.SetPropertyBlock(rmpb);
+                }
                 if (_outlineMat != null && part.Key != "MI_WindowGlass")
                 {
                     GameObject oc = new GameObject("Outline " + part.Key);
@@ -1878,7 +2202,7 @@ namespace Weitian.Unity
                 float x = c.x + Mathf.Cos(ang) * rad, z = c.z + Mathf.Sin(ang) * rad;
                 if (NearRoad(x, z, clear) || NearAnyBuilding(x, z, 2.2f) || NearWater(x, z, 3f)) continue;
                 float face = Mathf.Atan2(c.x - x, c.z - z) * Mathf.Rad2Deg;   // 摊位正面朝中心
-                if (a.Add(stalls == 1 ? "Stall_Cart_Empty" : "Stall_Empty", new Vector3(x, 0f, z), face)) { placed++; stalls++; _stallCount++; }
+                if (a.Add(stalls == 1 ? "Stall_Cart_Empty" : "Stall_Empty", new Vector3(x, 0f, z), face)) { placed++; stalls++; _stallCount++; _plazaPropSpots.Add(new Vector3(x, 0f, z)); }
                 Vector3 side = Quaternion.Euler(0f, face, 0f) * Vector3.right;
                 if (a.Add("Barrel_Apples", new Vector3(x, 0f, z) + side * 1.6f, face + 30f)) placed++;
                 if (Hash01(i, 5, 223) < 0.6f && a.Add("Bench", new Vector3(x, 0f, z) - side * 2.4f + Quaternion.Euler(0f, face, 0f) * Vector3.forward * 1.2f, face)) placed++;

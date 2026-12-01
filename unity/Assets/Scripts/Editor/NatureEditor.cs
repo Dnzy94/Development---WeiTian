@@ -14,6 +14,7 @@ namespace Weitian.Unity.Editor
         private const string Root = "Assets/ThirdParty/QuaterniusNature";
         private const string PropsRoot = "Assets/ThirdParty/QuaterniusProps";
         private const string GroundRoot = "Assets/ThirdParty/PolyHaven";
+        private const string CharacterRoot = "Assets/ThirdParty/QuaterniusCharacters";
 
         private bool Ours { get { return assetPath.StartsWith(Root) || assetPath.StartsWith(PropsRoot) || assetPath.StartsWith(GroundRoot); } }
 
@@ -34,6 +35,20 @@ namespace Weitian.Unity.Editor
 
         private void OnPreprocessModel()
         {
+            if (assetPath.StartsWith(CharacterRoot))
+            {
+                // 016 阶段 4：Quaternius Ultimate Modular Men（CC0）的 Farmer / Worker。保留自带的骨骼动画，用 Legacy 动画（Animation 组件按名字播放，不需要 Animator Controller）；
+                // 材质用 FBX 里的纯色材质（运行时按户换衣服颜色）。
+                ModelImporter cm = (ModelImporter)assetImporter;
+                cm.importCameras = false;
+                cm.importLights = false;
+                cm.importBlendShapes = false;
+                cm.isReadable = true;   // 运行时把身体、头、腿、脚四个蒙皮部件合成一个（ResidentModels.MergeParts）
+                cm.importAnimation = true;
+                cm.animationType = ModelImporterAnimationType.Legacy;
+                cm.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
+                return;
+            }
             if (!Ours) return;
             ModelImporter mi = (ModelImporter)assetImporter;
             mi.isReadable = true;

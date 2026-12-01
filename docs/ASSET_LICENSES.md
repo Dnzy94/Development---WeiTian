@@ -41,7 +41,7 @@
 |---|---|---|---|
 | Quaternius Stylized Nature MegaKit（Standard 免费版，68/116 个模型） | `Stylized Nature MegaKit[Standard].zip`，104,088,529 字节 | `License_Standard.txt`："CC0 1.0 Universal (CC0 1.0) Public Domain Dedication" | 17 个 FBX（CommonTree 1–5、Pine 1–5、DeadTree 1–5、Bush_Common、Bush_Common_Flowers）与 6 张贴图，`unity/Assets/ThirdParty/QuaterniusNature/`（附授权文件） |
 | Quaternius Fantasy Props MegaKit（Standard 免费版，94 个模型） | `Fantasy Props MegaKit[Standard].zip`，150,213,360 字节 | 同上，CC0 1.0 | 阶段 2 还没有用 |
-| Quaternius Ultimate Modular Men（2022 年 2 月，整包免费） | Google Drive 公开文件夹（官网链接）打包，54,497,775 字节 | `License.txt`：CC0 1.0 | 阶段 2 还没有用 |
+| Quaternius Ultimate Modular Men（2022 年 2 月，整包免费） | Google Drive 公开文件夹（官网链接）打包，54,497,775 字节 | `License.txt`：CC0 1.0 | 阶段 4：只用了 Farmer、Worker 两个角色的 FBX（含 Legacy 动画 Walk / Idle / Interact，居民模型），`unity/Assets/ThirdParty/QuaterniusCharacters/`（附授权文件）；其余现代服装角色没有导入 |
 | Poly Haven `leafy_grass`、`grass_path_2`、`dirt_aerial_02`（2k 漫反射 + 法线 JPG，6 个文件，MD5 与 API 一致） | 共 20,399,905 字节 | CC0（polyhaven.com/license） | 阶段 2 还没有用 |
 | Noto Sans CJK SC 2.004（`18_NotoSansSC.zip`，只解压 Regular、Bold、LICENSE） | 50,077,940 字节 | SIL OFL 1.1（包内 LICENSE） | 阶段 2 还没有用 |
 

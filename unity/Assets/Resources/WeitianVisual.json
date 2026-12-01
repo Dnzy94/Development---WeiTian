@@ -679,7 +679,7 @@
         "fullCells": 4.5,
         "canopyHeight": 12.0,
         "bumpHeight": 6.0,
-        "hillHeight": 60.0,
+        "hillHeight": 95.0,
         "hillScale": 900.0
     },
     "smoke": {
@@ -791,8 +791,8 @@
     ],
     "fogStartPerHeight": 1.7999999523162842,
     "fogStartBase": 450.0,
-    "fogEndPerHeight": 5.5,
-    "fogEndBase": 1600.0,
+    "fogEndPerHeight": 4.6,
+    "fogEndBase": 1350.0,
     "shadowStrength": 0.550000011920929,
     "shadowDistance": 450.0,
     "groundNoise": 0.07000000029802322,
@@ -849,5 +849,30 @@
             0.3,
             0.2
         ]
+    },
+    "roofSnow": {
+        "eave": 0.16,
+        "ridge": 0.09
+    },
+    "warmLight": {
+        "windowGlowMeters": 1.6,
+        "windowGlowOpacity": 0.75,
+        "minPixels": 7.0,
+        "fireGlowMeters": 3.5,
+        "fireGroundRadius": 9.0,
+        "fireGroundStrength": 0.5,
+        "coldAmbient": 0.12,
+        "color": [
+            1.0,
+            0.7,
+            0.32
+        ]
+    },
+    "edgeTrees": {
+        "enabled": true,
+        "bandMeters": 360.0,
+        "startPer100m2": 1.1,
+        "endPer100m2": 0.25,
+        "coniferShare": 0.55
     }
 }

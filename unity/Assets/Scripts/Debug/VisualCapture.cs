@@ -100,10 +100,10 @@ namespace Weitian.Unity
                 Vector3 center = world.CellCenter(world.World.CenterCell);
                 // 015：截图一律用「拉远」「拉近」两个固定视角（docs/U11_SCALE_SPEC.md）
                 // 015 阶段 5：加最远缩放的整图；016：加「树」近景（「拉近」高度，对准离中心最近的 Core 森林格，对照 Aftermath 近景的树）
-                string[] views = { "far", "near", "max", "trees", "village-edge", "zoom120", "zoom060", "zoom030" };   // 016：拉近过程（同一位置 120 / 60 / 30 m），看近远交界
-                float[] heights = { world.FarViewHeight(), world.NearViewHeight(), world.MaxCameraHeight(), 30f, 26f, 120f, 60f, 30f };   // 「树」：30 m 高看林边（17 m 会钻进 12–16 m 高的树冠里）
+                string[] views = { "far", "near", "max", "trees", "village-edge", "zoom120", "zoom060", "zoom030", "plaza" };   // 阶段 4：plaza = 中心空地 18 m（居民、篝火）；   // 016：拉近过程（同一位置 120 / 60 / 30 m），看近远交界
+                float[] heights = { world.FarViewHeight(), world.NearViewHeight(), world.MaxCameraHeight(), 30f, 26f, 120f, 60f, 30f, 18f };   // 「树」：30 m 高看林边（17 m 会钻进 12–16 m 高的树冠里）
                 Vector3 edgeFocus = VillageEdgeFocus(world);
-                Vector3[] focus = { center, center, center, TreeFocus(world) - new Vector3(0f, 0f, world.CellSize), edgeFocus, edgeFocus, edgeFocus, edgeFocus };   // 016：village-edge = 房屋与树在同一画面（核对树高约为屋脊 7.9 m 的 1.5–2 倍）
+                Vector3[] focus = { center, center, center, TreeFocus(world) - new Vector3(0f, 0f, world.CellSize), edgeFocus, edgeFocus, edgeFocus, edgeFocus, world.HasFire ? world.FirePosition : center };   // 016：village-edge = 房屋与树在同一画面（核对树高约为屋脊 7.9 m 的 1.5–2 倍）
                 for (int v = 0; v < views.Length; v++)
                 {
                     if (cam != null) cam.LookAt(focus[v], heights[v]);
@@ -123,7 +123,7 @@ namespace Weitian.Unity
                     done++;
                 }
             }
-            perf.Append("scene: core trees ").Append(world.TreeCount).Append(", decorative trees ").Append(world.DecorTreeCount).Append(" (broadleaf / conifer / shrub / dead ").Append(string.Join(" / ", Array.ConvertAll(world.SpeciesCounts, x => x.ToString()))).Append("), edge triangles ").Append(world.EdgeTriangles).Append(", vSyncCount ").Append(QualitySettings.vSyncCount).Append(", quality ").Append(QualitySettings.names[QualitySettings.GetQualityLevel()]).Append('\n');
+            perf.Append("scene: core trees ").Append(world.TreeCount).Append(", decorative trees ").Append(world.DecorTreeCount).Append(" (broadleaf / conifer / shrub / dead ").Append(string.Join(" / ", Array.ConvertAll(world.SpeciesCounts, x => x.ToString()))).Append("), edge triangles ").Append(world.EdgeTriangles).Append(", edge trees ").Append(world.EdgeTreeCount).Append(", window glows ").Append(world.WindowGlowCount).Append(", fire ").Append(world.HasFire).Append(", resident models ").Append(ResidentModels.Available).Append(", vSyncCount ").Append(QualitySettings.vSyncCount).Append(", quality ").Append(QualitySettings.names[QualitySettings.GetQualityLevel()]).Append('\n');
             File.WriteAllText(Path.Combine(_dir, _tag + "-perf-" + res + ".txt"), perf.ToString());
             yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit(0);
@@ -188,7 +188,7 @@ namespace Weitian.Unity
             Vector3 center = world.CellCenter(world.World.CenterCell);
             string[] views = { "close", "overview", "wide" };
             float[] heights = { world.NearViewHeight(), world.FarViewHeight(), world.MaxCameraHeight() };   // 015：拉近、拉远、最高
-            string[] cases = { "all", "rt-shadows", "no-shadows", "hard-shadows", "shadow-1cascade", "shadow-res-medium", "no-decor", "no-coretrees", "no-objects", "no-edge", "no-hud", "only-ground", "floor" };
+            string[] cases = { "all", "rt-shadows", "no-shadows", "hard-shadows", "shadow-1cascade", "shadow-res-medium", "no-decor", "no-coretrees", "no-objects", "no-edge", "no-edgetrees", "no-residents", "no-warm", "no-hud", "only-ground", "floor" };   // 阶段 4：加地图外树冠、居民模型、暖光
             for (int v = 0; v < views.Length; v++)
             {
                 if (cam != null) cam.LookAt(center, heights[v]);
@@ -214,6 +214,9 @@ namespace Weitian.Unity
                     if (c == "no-coretrees" || bare) world.SetPerfGroup("coretrees", false);
                     if (c == "no-objects" || bare) world.SetPerfGroup("objects", false);
                     if (c == "no-edge" || bare) world.SetPerfGroup("edge", false);
+                    System.Collections.Generic.List<GameObject> hidden = new System.Collections.Generic.List<GameObject>();
+                    string hideName = c == "no-edgetrees" ? "Edge trees" : c == "no-residents" ? "Residents" : c == "no-warm" ? "Warm lights (presentation)" : null;
+                    if (hideName != null) foreach (Transform t in FindObjectsByType<Transform>(FindObjectsSortMode.None)) if (t.name == hideName && t.gameObject.activeSelf) { t.gameObject.SetActive(false); hidden.Add(t.gameObject); }
                     for (int f = 0; f < 20; f++) yield return null;
                     yield return new WaitForSecondsRealtime(0.4f);
                     float t0 = Time.realtimeSinceStartup;
@@ -221,6 +224,7 @@ namespace Weitian.Unity
                     while (Time.realtimeSinceStartup - t0 < 4f) { yield return null; frames++; }
                     float fps = frames / (Time.realtimeSinceStartup - t0);
                     o.Append("  ").Append(c.PadRight(14)).Append(" avgFPS ").Append(fps.ToString("0.0")).Append("  frame ").Append((1000f / fps).ToString("0.000")).Append(" ms\n");
+                    foreach (GameObject h in hidden) h.SetActive(true);
                     if (sun != null) sun.shadows = keep;
                     QualitySettings.shadowCascades = keepCascades;
                     QualitySettings.shadowResolution = keepRes;
