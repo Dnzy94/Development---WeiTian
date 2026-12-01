@@ -1,0 +1,86 @@
+Weitian runtime self-test (U0 + U1 + U2 + U3 + U4 + U5 + U5.1 + U6-B + 009)  Unity 6000.6.11f1  platform WindowsPlayer
+PASS  world built from Core  cells 1024, objects 49, trees 1752, cell 50 m
+      world digest 50AF8C4EE5A7358F  (seed 12345)
+PASS  camera pans  217 -> 337
+PASS  camera zooms out  260 -> 308
+PASS  zoom has a minimum  8
+PASS  zoom has a maximum  308
+PASS  select ground  Ground: Grassland (terrace) Position: 20,16 Elevation: 32.0 m Vegetation: 350 / 1000
+PASS  select forest  Forest (trees) Ground: Forest Position: 24,16 Elevation: 33.0 m Vegetation: 630 / 1000
+PASS  select water  Ground: River (water, not buildable) Position: 15,14 Elevation: 28.3 m Vegetation: 0 / 1000
+PASS  select house  House Household 1 Residents: 4  (adults 1, children 2, elders 1)   郭雨（#1） adult, no job   彭玉勇（#2） child, Child   杨成（#3） elderly, no job   蔡雨（#4） child, Child Position: 16,15
+PASS  select quarry (work site)  Quarry / clay pit (Mining) Job: Mining Workers assigned: 0 Worked yesterday: 0 Active: No (no real work yesterday) Status: Not working (no workers) Target: 1 Priority: Normal Short by 1: 11 qualified worker(s) free; vacancies are filled by priority, at most 8 new per day Recipes: gather stone; gather clay Orders: none queued Position: 22,13
+PASS  select farm field  Farm field 1 Household: 1 Field state: idle Crop: none Terrain: Floodplain (low, floods) Position: 20,28
+PASS  starts paused, no ticks  tick 0
+      x1: 8 ticks in 5.02 s = 1.59 ticks/s
+PASS  x1 advances the day  day 1 -> 3
+PASS  pause holds tick and StateHash  tick 8
+      x2: 10 ticks in 3.02 s = 3.31 ticks/s
+      x5: 26 ticks in 3.10 s = 8.40 ticks/s
+      x10: 52 ticks in 3.03 s = 17.15 ticks/s
+PASS  x2 faster than x1 per second  
+PASS  x5 faster than x2  
+PASS  x10 faster than x5  
+PASS  save/load restores StateHash  saved tick 96, moved to 133, loaded tick 96  C9FB418B83AC15D3
+PASS  world rebuilt after load is identical  50AF8C4EE5A7358F
+PASS  frame-driven state == direct stepping  tick 96  C9FB418B83AC15D3
+PASS  resident count == Core alive  25 vs 25
+PASS  assigned residents are at their Core work places  10/10 at day fraction 428
+PASS  paused residents do not move  
+      busiest work place: cell 426 with 3 residents
+PASS  select resident  Resident #8 · 林文亮 Age: 34 (adult) Household: 2 Job: Farming Skill (Farming): 190 Qualification: none Status: Idle (assigned, no real work last day) Home: 15,16 Work: 16,22 Going to: 19,27 Worksite: Farm yard (Farming) — Not working (no real work yesterday)
+PASS  010 selected resident shows the display name  Resident #8 · 林文亮
+PASS  births and deaths follow Core  before 25, after 26 (births 1, deaths 0), Core alive 26
+      resident digest C470C287023E64D7 at tick 1537
+PASS  HUD date from Core calendar  Year 2  ·  Day 25  ·  Spring
+PASS  HUD population == Core alive  Population 26
+PASS  HUD food / fuel / timber == Core stock  food  14988; fuel  24; timber  52; 
+PASS  HUD shows speed and pause  Paused
+PASS  debug layer hidden by default  
+PASS  population panel == Core  children 11, adults 12, elders 3, working 1, idle 6
+PASS  F3 shows debug (tick, StateHash)  
+PASS  F3 hides debug, StateHash unchanged  
+PASS  speed buttons == keyboard (x1 x2 x5 x10)  
+PASS  pause button == Space  button -> Paused, Space -> X10, Space -> Paused, button -> X10
+PASS  U3 select resident  Resident #8 · 林文亮 Age: 35 (adult) Household: 2 Job: Farming Skill (Farming): 223 Qualification: none Status: Idle (assigned, no real work last day) Home: 15,16 Work: 16,22 Going to: 19,27 Worksite: Farm yard (Farming) — Not working (no real work yesterday)
+PASS  015 near view: clicking a house center selects the house  households 1-6
+PASS  015 roads do not pass under buildings  road segments over building walls: 0 (buildings 0), road segments 420
+PASS  U3 select house (residents)  House Household 1 Residents: 4  (adults 1, children 2, elders 1)   郭雨（#1） adult, no job   彭玉勇（#2） child, Child   杨成（#3） elderly, no job   蔡雨（#4） child, Child Position: 16,15
+PASS  U3 select workshop (workers, active, recipes)  Workshop (Crafting) Job: Crafting Workers assigned: 0 Worked yesterday: 0 Active: No (no real work yesterday) Status: Waiting for inputs (stone) Target: 1 Priority: Normal Cannot fulfil target. Current: 0, Requested: 1. No available qualified workers. Reduce another job's target to free workers. Recipes: timber → lumber; clay + fuel → brick; lumber + stone → tools Orders:   lumber + stone → tools: 5 batch(es), waiting for inputs Position: 15,18
+PASS  U3 select farm (state, household)  Farm field 1 Household: 1 Field state: idle Crop: none Last harvest: 545 food Terrain: Floodplain (low, floods) Position: 20,28
+PASS  U3 select storage (capacity, stock)  Storage (container 0) Capacity: 6000 Used: 3451 Stored:   food  3047   seed  403 Accepts: food, seed, preserved Position: 13,16
+      warnings at default thresholds: fuel_work_stopped, idle_many
+PASS  warning shown when threshold met (food_low)  Food is running low / Current stock: 14862 Used yesterday: 21 (about 707 days)
+PASS  warnings do not change StateHash  
+PASS  no food_low at default threshold when stock is ample  fuel_work_stopped, idle_many
+PASS  UI did not change Core (StateHash == direct stepping)  tick 1561  839166A58DCE2829
+PASS  U4 workforce panel == Core  68 buttons
+PASS  U4 target change shows pending, Core unchanged  Workers 6 / 6  → 7 pending | Farming target change pending: 7 — effective next game day (game is paused).
+PASS  U4 target applied next game day, once  Core quota 7
+PASS  U4 priority Critical applied next day  Forestry priority change pending: Critical — effective next game day (game is paused).
+PASS  U4 select lumber camp  Logging camp (Forestry)
+PASS  U4 paused worksite: no production, workers released, target kept  filled 0, target 3, status Paused
+PASS  U4 resume: staffing explained honestly  assigned 0/3, free 0 | Cannot fulfil target. Current: 0, Requested: 3. No available qualified workers. Reduce another job's target to free workers.
+PASS  U4 freeing workers lets the resumed site refill and produce  forestry 3, batches 316 -> 323, status Active
+PASS  U4 save/load restores management settings  farming 4, forestry Critical, mining paused False
+PASS  U4 command at x10 applied exactly once  1 command(s), quota 2
+PASS  U4 UI did not change Core: save round-trips to the same StateHash  8CAD5AC5D8E5DF61
+PASS  U5 new easy settlement starts with 15 survivors (Core state)  preset easy, Core alive 15, rendered 15, HUD Population 15
+PASS  U5 new hard settlement starts with 35 survivors (Core state)  preset hard, Core alive 35, rendered 35, HUD Population 35
+PASS  U5 new normal settlement starts with 25 survivors (Core state)  preset normal, Core alive 25, rendered 25, HUD Population 25
+PASS  U5 save/load keeps the Hard settlement  hard 6461D096DAC93A3C
+PASS  U5 Hard frame-driven == direct stepping  tick 13
+PASS  U5.1 Logging camp panel shows Order fuel  
+PASS  U5.1 Order fuel is pending until the next game day  Fuel order pending: 30 batches — effective next game day (game is paused).
+PASS  U5.1 fuel order applied in Core  queued 0 → 30
+PASS  U5 picker lists Easy / Normal / Hard  
+PASS  U6 shortcut bar shows Events / Visitors / Households  
+PASS  U6 events drawer lists events, visitor arrivals highlighted  12 items
+PASS  U6 visitors panel: reject / wait / host, no Accept button  2 groups
+PASS  U6 turn away: pending, then applied in Core  group 1 status 2
+PASS  U6 household history opens and pages  household 2
+PASS  U8 UI font comes from the visual config (OS font, nothing downloaded)  Segoe UI,Microsoft YaHei UI,Microsoft YaHei,SimSun,Arial · CJK glyph yes
+PASS  010 tests run in English; every Chinese UI string and name character has a glyph  language en, zh entries 167, missing glyphs ''
+PASS  010 resources drawer shows food in / out from the Player layer  Last 24 days: net -497 (in 0, out 497)
+PASS  009 education: fewer protected jobs, pending then applied in Core  level 2 -> 1, Core priority 2
+RESULT: PASS

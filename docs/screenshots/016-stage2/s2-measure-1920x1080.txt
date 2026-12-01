@@ -1,0 +1,46 @@
+metersPerCell (display) 14 m; Core cell 50 m; display scale 0.28
+map 448 x 448 m
+settlement (buildings) bounds 179.2 x 148.2 m
+House (household 1): bounds 8.2 x 9.7 m, top 8.4 m (incl. chimney), ridge 7.9 m
+Storage (container 0): bounds 8.2 x 13.7 m, top 7.9 m (incl. chimney), ridge 7.9 m
+Farm yard (Farming): bounds 9.7 x 8.2 m, top 7.9 m (incl. chimney), ridge 7.9 m
+door opening height: 2.25 m
+resident height at near view: adult 1.80 m, child 1.17 m
+resident display scale at far view: 2.50 (adult height 4.00 m)
+core tree (clickable): n 1752, height 12.0–15.3 m, crown diameter 5.0–9.0 m
+decor broadleaf: n 1093, height 12.0–16.0 m, crown diameter 5.0–9.0 m
+decor conifer: n 1197, height 11.2–16.0 m, crown diameter 6.7–9.0 m
+decor dead: n 80, height 9.0–13.0 m, crown diameter 4.6–8.6 m
+decor shrub: n 226, height 1.6–2.4 m, crown diameter 2.3–3.5 m
+trees available True, variants 17
+CommonTree_1: native h 7.0 w 4.6 tris 6265 submeshes 2 bounds Center: (0.0, 3.4, 0.1), Extents: (2.2, 3.6, 2.3) mats Tree Bark_NormalTree(tex Bark_NormalTree) Tree Leaves_NormalTree(tex Leaves_NormalTree)
+CommonTree_2: native h 7.4 w 4.5 tris 5648 submeshes 2 bounds Center: (0.0, 3.6, 0.3), Extents: (2.2, 3.8, 2.1) mats Tree Bark_NormalTree(tex Bark_NormalTree) Tree Leaves_NormalTree(tex Leaves_NormalTree)
+CommonTree_3: native h 9.2 w 4.2 tris 3505 submeshes 2 bounds Center: (0.0, 4.5, 0.1), Extents: (2.0, 4.7, 2.1) mats Tree Bark_NormalTree(tex Bark_NormalTree) Tree Leaves_NormalTree(tex Leaves_NormalTree)
+CommonTree_4: native h 9.2 w 3.8 tris 4066 submeshes 2 bounds Center: (-0.1, 4.5, -0.2), Extents: (1.9, 4.7, 1.9) mats Tree Bark_NormalTree(tex Bark_NormalTree) Tree Leaves_NormalTree(tex Leaves_NormalTree)
+CommonTree_5: native h 6.8 w 4.2 tris 3182 submeshes 2 bounds Center: (0.1, 3.3, -0.1), Extents: (1.8, 3.5, 2.1) mats Tree Bark_NormalTree(tex Bark_NormalTree) Tree Leaves_NormalTree(tex Leaves_NormalTree)
+Pine_1: native h 7.1 w 4.9 tris 3947 submeshes 2 bounds Center: (0.0, 3.4, -0.2), Extents: (2.5, 3.7, 2.3) mats Tree Bark_NormalTree(tex Bark_NormalTree) Tree Leaf_Pine(tex Leaf_Pine)
+Pine_2: native h 7.1 w 5.7 tris 3648 submeshes 2 bounds Center: (0.0, 3.5, -0.1), Extents: (2.9, 3.7, 2.6) mats Tree Bark_NormalTree(tex Bark_NormalTree) Tree Leaf_Pine(tex Leaf_Pine)
+Pine_3: native h 7.2 w 4.0 tris 4964 submeshes 2 bounds Center: (0.3, 3.5, -0.3), Extents: (1.8, 3.7, 2.0) mats Tree Bark_NormalTree(tex Bark_NormalTree) Tree Leaf_Pine(tex Leaf_Pine)
+Pine_4: native h 10.0 w 5.8 tris 3370 submeshes 2 bounds Center: (0.0, 4.9, -0.3), Extents: (2.9, 5.1, 2.7) mats Tree Bark_NormalTree(tex Bark_NormalTree) Tree Leaf_Pine(tex Leaf_Pine)
+Pine_5: native h 8.5 w 6.4 tris 1646 submeshes 2 bounds Center: (-0.2, 4.1, -0.7), Extents: (3.2, 4.4, 3.1) mats Tree Bark_NormalTree(tex Bark_NormalTree) Tree Leaf_Pine(tex Leaf_Pine)
+DeadTree_1: native h 9.2 w 6.1 tris 6169 submeshes 1 bounds Center: (-0.5, 4.4, 0.0), Extents: (3.1, 4.7, 2.9) mats Tree Bark_DeadTree(tex Bark_DeadTree)
+DeadTree_2: native h 11.2 w 6.7 tris 6557 submeshes 1 bounds Center: (-1.0, 5.4, 0.7), Extents: (3.4, 5.7, 3.2) mats Tree Bark_DeadTree(tex Bark_DeadTree)
+DeadTree_3: native h 12.9 w 6.4 tris 5802 submeshes 1 bounds Center: (0.7, 6.3, -0.2), Extents: (3.2, 6.6, 3.2) mats Tree Bark_DeadTree(tex Bark_DeadTree)
+DeadTree_4: native h 12.4 w 8.0 tris 5702 submeshes 1 bounds Center: (-0.6, 6.0, 0.3), Extents: (4.0, 6.4, 3.9) mats Tree Bark_DeadTree(tex Bark_DeadTree)
+DeadTree_5: native h 16.1 w 8.4 tris 5648 submeshes 1 bounds Center: (-0.2, 7.9, -0.6), Extents: (4.2, 8.2, 4.2) mats Tree Bark_DeadTree(tex Bark_DeadTree)
+Bush_Common: native h 1.3 w 2.0 tris 900 submeshes 1 bounds Center: (0.0, 0.6, 0.0), Extents: (1.0, 0.8, 1.0) mats Tree Leaves_TwistedTree(tex Leaves_TwistedTree)
+Bush_Common_Flowers: native h 1.3 w 2.0 tris 1368 submeshes 2 bounds Center: (0.0, 0.6, 0.0), Extents: (1.0, 0.8, 1.0) mats Tree Leaves_NormalTree(tex Leaves_NormalTree) Tree Flowers(tex Flowers)
+atlas 1280x1024 opaque pixels 23.8%
+atlas png C:/Users/Danny/AppData/Local/Temp/DefaultCompany/unity\tree-atlas.png
+chunks near 0 far 892, trees 19848, built True
+road segments over building walls: 0 (buildings 0), road segments 420
+road (painted) width 3.5 m + 1.3 m soft edge each side; plaza (painted, irregular) diameter about 16.3 m; dirt ring radius house 7.5 m / other 9.0 m; field side 11.8 m
+Prop_WoodenFence_Single: 2.06 x 0.12 m, height 0.84 m
+Prop_Crate: 1.08 x 1.08 m, height 1.06 m
+Prop_Wagon: 1.95 x 4.02 m, height 1.53 m
+Prop_Brick1: 0.35 x 0.25 m, height 0.21 m
+Prop_Chimney: 0.95 x 1.00 m, height 3.18 m
+camera: min height 8 m, max 308 m
+view far: height 188.7 m, pitch 53.1 deg
+view near: height 17.0 m, pitch 38.3 deg
+props placed 92, core trees 1752, decorative trees 18096, road tufts 251, ground detail shader True
