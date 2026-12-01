@@ -122,7 +122,7 @@ namespace Colony.Tests
         }
 
         [Fact]
-        public void LaborLimitsSowingAndHarvesting_PerHousehold()
+        public void LaborLimitsSowingAndHarvesting_SettlementPool()
         {
             AgriRig rig = AgriRig.Create(4, 1, null);
             int[] labor = rig.Step(60, Warm, 2);
@@ -136,15 +136,39 @@ namespace Colony.Tests
         }
 
         [Fact]
-        public void Owners_AreAssignedRoundRobin_AndEachHouseholdSpendsItsOwnLabor()
+        public void Owners_AreTheSettlement_AndAllFieldsShareOneLaborPool()
         {
+            // ADR-0045：所有田归聚落；劳动池只有一项，按田编号播种
             AgriRig rig = AgriRig.Create(4, 2, null);
-            for (int i = 0; i < 4; i++) Assert.Equal(i % 2 + 1, rig.M.OwnerOf(i));
-            int[] labor = new int[] { 1, 0 };
+            Assert.Equal(AgricultureModel.LaborPoolCount, rig.M.LaborPools);
+            for (int i = 0; i < 4; i++) Assert.Equal(AgricultureModel.SettlementId, rig.M.OwnerOf(i));
+            int[] labor = new int[] { 3 };
             rig.M.StepDay(360 + 60, Warm, rig.Fert, rig.Moist, rig.Depth, labor, rig.R);
-            Assert.Equal(1, rig.M.CountInStage(AgricultureModel.Growing));
+            Assert.Equal(3, rig.M.CountInStage(AgricultureModel.Growing));
             Assert.Equal(AgricultureModel.Growing, rig.M.StageOf(0));
+            Assert.Equal(AgricultureModel.Growing, rig.M.StageOf(1));
+            Assert.Equal(AgricultureModel.Growing, rig.M.StageOf(2));
+            Assert.Equal(AgricultureModel.Idle, rig.M.StageOf(3));
             Assert.Equal(0, labor[0]);
+        }
+
+        [Fact]
+        public void Harvest_TakesTheLongestWaitingRipeFieldFirst_ThenFieldId()
+        {
+            // ADR-0045：收获顺序 = 成熟等待天数降序，同天数按田编号
+            AgriRig rig = AgriRig.Create(3, 1, p => p.GrowthDays[0] = 2);
+            rig.M.StepDay(360 + 60, Warm, rig.Fert, rig.Moist, rig.Depth, new int[] { 1 }, rig.R); // 只播田 0
+            rig.M.StepDay(360 + 61, Warm, rig.Fert, rig.Moist, rig.Depth, new int[] { 2 }, rig.R); // 播田 1、2
+            for (int d = 62; d <= 64; d++) rig.M.StepDay(360 + d, Warm, rig.Fert, rig.Moist, rig.Depth, new int[] { 0 }, rig.R);
+            Assert.Equal(3, rig.M.CountInStage(AgricultureModel.Ripe));
+            Assert.True(rig.M.RipeDaysOf(0) > rig.M.RipeDaysOf(1));
+            Assert.Equal(rig.M.RipeDaysOf(1), rig.M.RipeDaysOf(2));
+            rig.M.StepDay(360 + 65, Warm, rig.Fert, rig.Moist, rig.Depth, new int[] { 1 }, rig.R);
+            Assert.Equal(AgricultureModel.Idle, rig.M.StageOf(0));
+            Assert.Equal(AgricultureModel.Ripe, rig.M.StageOf(1));
+            rig.M.StepDay(360 + 66, Warm, rig.Fert, rig.Moist, rig.Depth, new int[] { 1 }, rig.R);
+            Assert.Equal(AgricultureModel.Idle, rig.M.StageOf(1));
+            Assert.Equal(AgricultureModel.Ripe, rig.M.StageOf(2));
         }
 
         // ---------- 种子 ----------
@@ -463,21 +487,21 @@ namespace Colony.Tests
         public void Constructor_RejectsBadFieldLists()
         {
             AgricultureParams p = AgriFixture.Agri();
-            Assert.Throws<ArgumentException>(() => new AgricultureModel(p, new int[0], 1));
-            Assert.Throws<ArgumentException>(() => new AgricultureModel(p, new int[] { 5, 5 }, 1));
-            Assert.Throws<ArgumentException>(() => new AgricultureModel(p, new int[] { -1 }, 1));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new AgricultureModel(p, new int[] { 1 }, 0));
-            Assert.Throws<ArgumentException>(() => new AgricultureModel(p, new int[AgricultureParams.MaxFields + 1], 1));
+            Assert.Throws<ArgumentException>(() => new AgricultureModel(p, new int[0]));
+            Assert.Throws<ArgumentException>(() => new AgricultureModel(p, new int[] { 5, 5 }));
+            Assert.Throws<ArgumentException>(() => new AgricultureModel(p, new int[] { -1 }));
+            Assert.Throws<ArgumentNullException>(() => new AgricultureModel(p, null));
+            Assert.Throws<ArgumentException>(() => new AgricultureModel(p, new int[AgricultureParams.MaxFields + 1]));
         }
 
         [Fact]
         public void StepDay_RejectsMalformedInputs()
         {
             AgriRig rig = AgriRig.Create(2, 2, null);
-            Assert.Throws<ArgumentException>(() => rig.M.StepDay(400, Warm, new int[1], rig.Moist, rig.Depth, new int[2], rig.R));
-            Assert.Throws<ArgumentException>(() => rig.M.StepDay(400, Warm, rig.Fert, rig.Moist, rig.Depth, new int[3], rig.R));
-            Assert.Throws<ArgumentNullException>(() => rig.M.StepDay(400, Warm, rig.Fert, rig.Moist, rig.Depth, new int[2], null));
-            Assert.Throws<ArgumentOutOfRangeException>(() => rig.M.StepDay(-1, Warm, rig.Fert, rig.Moist, rig.Depth, new int[2], rig.R));
+            Assert.Throws<ArgumentException>(() => rig.M.StepDay(400, Warm, new int[1], rig.Moist, rig.Depth, new int[1], rig.R));
+            Assert.Throws<ArgumentException>(() => rig.M.StepDay(400, Warm, rig.Fert, rig.Moist, rig.Depth, new int[2], rig.R)); // 劳动池长度必须 = 聚落数
+            Assert.Throws<ArgumentNullException>(() => rig.M.StepDay(400, Warm, rig.Fert, rig.Moist, rig.Depth, new int[1], null));
+            Assert.Throws<ArgumentOutOfRangeException>(() => rig.M.StepDay(-1, Warm, rig.Fert, rig.Moist, rig.Depth, new int[1], rig.R));
         }
 
         // ---------- 存档 ----------

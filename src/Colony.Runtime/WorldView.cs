@@ -55,6 +55,7 @@ namespace Colony.Runtime
         private readonly int _height;
         private readonly int _cellSizeM;
         private readonly int[] _terrainClass;
+        private readonly bool[] _isField;
         private readonly int[] _elevationMm;
         private readonly int[] _vegetation;
         private readonly int[] _waterDepthMm;
@@ -79,6 +80,8 @@ namespace Colony.Runtime
             _waterDepthMm = new int[n];
             BuildObjects();
             _fieldStage = new int[CountKind(WorldObjectKind.Field)];
+            _isField = new bool[_width * _height];
+            foreach (WorldObject o in _objects) if (o.Kind == WorldObjectKind.Field) _isField[o.Cell] = true;
             _centerCell = Centroid();
             BuildRoads();
             Refresh();
@@ -154,8 +157,11 @@ namespace Colony.Runtime
             }
 
             for (int f = 0; f < agri.FieldCount; f++)
-                Add(WorldObjectKind.Field, f, agri.FieldCell(f), "Farm field " + (f + 1) + " (household " + agri.FieldOwner(f) + ")", new string[0], slots);
+                Add(WorldObjectKind.Field, f, agri.FieldCell(f), FieldLabel(f), new string[0], slots);
         }
+
+        /// <summary>农田的显示名（ADR-0045：田归聚落所有，不再写田主家户）。</summary>
+        public static string FieldLabel(int field) { return "Farm field " + (field + 1) + " (settlement)"; }
 
         private void Add(WorldObjectKind kind, int id, int cell, string label, string[] resources, Dictionary<long, int> slots)
         {
@@ -185,8 +191,17 @@ namespace Colony.Runtime
                 sy += CellY(_objects[i].Cell);
                 n++;
             }
-            if (n == 0) return CellOf(_width / 2, _height / 2);
-            return CellOf((int)(sx / n), (int)(sy / n));
+            int c = n == 0 ? CellOf(_width / 2, _height / 2) : CellOf((int)(sx / n), (int)(sy / n));
+            // C0：中心（道路汇集点、中心空地）不得落在农田或河道上；落在上面时改用最近的非农田陆地格（同距离取格号小者）
+            if (!_isField[c] && _terrainClass[c] != TerrainClass.River) return c;
+            int best = c, bestD = int.MaxValue;
+            for (int k = 0; k < _width * _height; k++)
+            {
+                if (_isField[k] || _terrainClass[k] == TerrainClass.River) continue;
+                int d = System.Math.Abs(CellX(k) - CellX(c)) + System.Math.Abs(CellY(k) - CellY(c));
+                if (d < bestD) { bestD = d; best = k; }
+            }
+            return best;
         }
 
         // ---------- 道路与路线（表现层夹具）----------
@@ -205,7 +220,8 @@ namespace Colony.Runtime
         private readonly Dictionary<long, int[]> _routeCache = new Dictionary<long, int[]>();
 
         /// <summary>
-        /// 表现层路线（U2）：4 邻接网格上的最短路（Dijkstra，整数代价），尽量不穿水：陆地 10、森林 14、丘陵 16、水面 400（只有河把两边隔开时才渡过）。
+        /// 表现层路线（U2）：4 邻接网格上的最短路（Dijkstra，整数代价），尽量不穿水：陆地 10、森林 14、丘陵 16、农田 60（C0：避免无意义地穿过农田）、
+        /// 水面 400（只有河把两边隔开时才渡过，显示层在这里画桥）。
         /// 同代价时按格子编号小者优先，结果确定。只用于画道路与居民的日常移动，不进入 Core、不影响任何模拟结果。含两端。
         /// 地形是静态的（用地形类别，不用当天水深），所以路线每局不变。
         /// </summary>
@@ -247,6 +263,7 @@ namespace Colony.Runtime
 
         private int StepCost(int cell)
         {
+            if (_isField[cell] && _terrainClass[cell] != TerrainClass.River) return 60; // C0：路尽量绕开农田（代价 60 = 普通陆地的 6 倍，100 种子实测穿田格 91 → 24；只有绕路更远时才穿过）
             switch (_terrainClass[cell])
             {
                 case TerrainClass.River: return 400;

@@ -174,7 +174,7 @@ namespace Colony.Tests
         }
 
         [Fact]
-        public void RealFieldSelection_UsesCultivableCellsOrderedByFertility_WithRoundRobinOwners()
+        public void RealFieldSelection_UsesCultivableCellsOrderedByFertility_OwnedByTheSettlement()
         {
             Simulation sim = AgriFixture.Build(13UL, 4);
             AgricultureOracleView a = AgriFixture.AgriOracle(sim);
@@ -189,7 +189,7 @@ namespace Colony.Tests
                 Assert.True(seen.Add(cell), "田重复: " + cell);
                 Assert.False(terrain.River[cell]);
                 Assert.True(terrain.Cls[cell] == TerrainClass.Floodplain || terrain.Cls[cell] == TerrainClass.Terrace);
-                Assert.Equal(i % pop.HouseholdCount + 1, a.FieldOwner(i));
+                Assert.Equal(AgricultureModel.SettlementId, a.FieldOwner(i)); // ADR-0045：田归聚落
                 if (i > 0)
                 {
                     int previous = land.FertilityAt(a.FieldCell(i - 1));
@@ -229,7 +229,8 @@ namespace Colony.Tests
         [Fact]
         public void Harvests_MatchYieldOfOnRealLandFertility_AndTheLedgerBalances()
         {
-            Simulation sim = Make(13UL, 1, NoFrost, NoTargets, null);
+            // ADR-0045：聚落劳动池足够时田在成熟当天就被收掉；本测试只核对"成熟后等过几天才收"的产量算术，所以把劳力压到每人每天 1 点，让部分田要等
+            Simulation sim = Make(13UL, 1, delegate (AgricultureParams p) { NoFrost(p); p.ActionsPerWorker = 1; }, NoTargets, null);
             AgricultureOracleView a = AgriFixture.AgriOracle(sim);
             LandOracleView land = sim.Oracle.Get<LandOracleView>();
             AgricultureParams p = AgriFixture.Agri();

@@ -816,7 +816,7 @@ namespace Colony.Runtime
         {
             AgricultureOracleView agri = _session.Simulation.Oracle.Get<AgricultureOracleView>();
             int crop = agri.FieldCrop(field);
-            string text = "Farm field " + (field + 1) + "\nHousehold: " + agri.FieldOwner(field) + "\nField state: " + WorldView.FieldStageLabel(agri.FieldStage(field))
+            string text = "Farm field " + (field + 1) + "\nOwner: settlement\nField state: " + WorldView.FieldStageLabel(agri.FieldStage(field))
                 + "\nCrop: " + (crop == AgricultureModel.NoCrop ? "none" : "crop" + crop + " (content id)");
             long last = agri.FieldLastYield(field);
             if (last > 0) text += "\nLast harvest: " + last / 1000 + " " + StorageParamFile.ResourceName(ResourceKind.Food);

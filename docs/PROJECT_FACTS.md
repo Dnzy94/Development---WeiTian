@@ -95,7 +95,7 @@
 | 河流 | 宽 2 格，x 在 9–20 之间蜿蜒（`meander_momentum_permille` 650） | `world.json` 的 `terrain` |
 | 地形分级 | 河道、泛滥平原、阶地、丘陵、森林带（`forest_band_cells` 4） | `world.json`、`TerrainClass` |
 | 水深、洪水 | 由 `water.json` / `WaterSystem` 计算，单位毫米 | ADR-0009、ADR-0015 |
-| 住所、仓库、工作点、农田的位置 | `SpatialSystem`；田地 32 块（`agriculture.json` 的 `fields.count`） | ADR-0024 |
+| 住所、仓库、工作点、农田的位置 | `SpatialSystem`；田地 32 块（`agriculture.json` 的 `fields.count`）。C0 起：建筑只放在合法格（非河道、非开局农田、非中心空地、不重叠），首选 = 中心 + 偏移，不合法时取最近的合法格 | ADR-0024、ADR-0046 |
 | 道路 | 只是 Unity 占位世界的表现，Core 不生成 | U1（ADR-0039） |
 
 ## 6. 农业（`content/agriculture.json`，读取的是现行文件）
@@ -118,7 +118,7 @@
   - `max_ripe_wait_days` = 30（成熟后超过 30 天未收则损失）；
   - `repeat_penalty` = 200；`fert_floor` = 300；`dry_moisture` = 250；
   - `min_sow_rest` = 400；`idle_recovery_per_day` = 3；
-  - 劳动：`actions_per_worker` = 2。收获或播种一块田各用 1 个劳动点；劳动点按全体农民汇总，再按田地归属分给家户（`WorkforceModel.FarmLabor`）。
+  - 劳动：`actions_per_worker` = 2。收获或播种一块田各用 1 个劳动点；劳动点按全体农民汇总成一个聚落劳动池（C0 起，ADR-0045：田归聚落，不再按家户拆分；收获按成熟等待天数降序、田编号升序）。
 - **产量公式**（`AgricultureModel.YieldOf`）：基础产量 × 肥力系数 × 休耕度 ×（1 − 干旱日 × 6‰）×（1 − 洪水日 × 15‰）×（1 − 成熟等待日 × 20‰）×（连作时 × 0.8）。各惩罚项封顶 1000‰。
 - 成熟的田不会被霜冻杀死，只会因洪水或等待超过 30 天而损失。
 

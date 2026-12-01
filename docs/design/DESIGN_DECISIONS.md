@@ -151,3 +151,8 @@ Disaster Signs → Observation → Prediction → Warning → Preparation → Di
 ### 后续
 - 各灾害的具体机制（发生条件、征兆、预测方法、损失、准备手段、恢复）需要逐项设计，进入 Master Design 后续版本或单独的灾害设计规格。
 - 建造规格 V1.1 的 P-8：V1 洪水只作警告、不损坏建筑；"洪水 → 损坏 / 生产中断 / 健康风险"留给本决策下的灾害系统。
+
+---
+
+### 实施记录（追加）
+- 2026-12-01，C0：DD-001 已在 Core 实施，见 ADR-0045（聚落所有的农田与全聚落农业劳动）与 ADR-0046（确定性的合法开局选址）。Implementation status：DD-001 → `IMPLEMENTED`（Core 与 Runtime；玩家可见的变化是农田说明显示"聚落所有"）。DD-002、DD-003、DD-004 仍为 `PLANNED`。

@@ -212,7 +212,7 @@ namespace Colony.Tests
         }
 
         /// <summary>被洪水波及的家户（农田 0 的主人）。</summary>
-        public int ExposedHousehold { get { return Base.Agri.OwnerOf(0); } }
+        public int ExposedHousehold { get { return S7Rig.ExposedHousehold; } } // ADR-0045：住所在积水格上的家户
 
         public int AliveMember(int household, int skip)
         {

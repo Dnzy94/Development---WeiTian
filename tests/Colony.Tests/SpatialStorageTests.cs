@@ -89,16 +89,60 @@ namespace Colony.Tests
         // ---------- 空间模型 ----------
 
         [Fact]
-        public void Model_PlacesContainersAndWorkplacesRelativeToTheCenter()
+        public void Model_PlacesEachBuildingAtItsPreferredCell_OrTheNearestLegalCell()
         {
+            // ADR-0046：首选 = 中心 + 偏移；首选合法（非河道、非中心空地、未被占用）就用它，否则取最近的合法格（同距离取格号小者）
             TerrainData t = Terrain();
             SpatialParams p = S51Fixture.Spatial();
             SpatialModel m = new SpatialModel(p, t, 5);
             Assert.Equal(t.Width, m.Width);
-            for (int c = 0; c < SpatialParams.MaxContainers; c++)
+            int cells = t.Width * t.Height;
+            int center = S51Fixture.Cell(t, p.CenterX, p.CenterY);
+            bool[] blocked = new bool[cells];
+            for (int c = 0; c < cells; c++) blocked[c] = t.River[c];
+            blocked[center] = true;
+            List<int> placed = new List<int>();
+            List<int> preferred = new List<int>();
+            for (int c = 0; c < SpatialParams.MaxContainers; c++) { placed.Add(m.ContainerCell(c)); preferred.Add(S51Fixture.Cell(t, p.CenterX + p.ContainerDx[c], p.CenterY + p.ContainerDy[c])); }
+            for (int j = 1; j <= SpatialParams.Jobs; j++) { placed.Add(m.WorkplaceCell(j)); preferred.Add(S51Fixture.Cell(t, p.CenterX + p.WorkDx[j - 1], p.CenterY + p.WorkDy[j - 1])); }
+            for (int i = 0; i < placed.Count; i++)
+            {
+                int want = preferred[i];
+                int expected = want;
+                if (blocked[want])
+                {
+                    expected = -1;
+                    int best = int.MaxValue;
+                    for (int c = 0; c < cells; c++) { if (blocked[c]) continue; int d = m.Distance(want, c); if (d < best) { best = d; expected = c; } }
+                }
+                Assert.Equal(expected, placed[i]);
+                Assert.False(t.River[placed[i]], "建筑在河道上: " + i);
+                blocked[placed[i]] = true;
+            }
+        }
+
+        [Fact]
+        public void Model_AvoidsReservedCells_AndInactiveContainerSlotsAreNotBuildings()
+        {
+            TerrainData t = Terrain();
+            SpatialParams p = S51Fixture.Spatial();
+            SpatialModel open = new SpatialModel(p, t, 6);
+            // 把所有工作点与前 5 个容器的首选格都列为保留格：它们必须全部挪开，且不重叠、不在河道、不在保留格
+            List<int> reserved = new List<int>();
+            for (int c = 0; c < 5; c++) reserved.Add(open.ContainerCell(c));
+            for (int j = 1; j <= SpatialParams.Jobs; j++) reserved.Add(open.WorkplaceCell(j));
+            SpatialModel m = new SpatialModel(p, t, 6, reserved.ToArray(), 5);
+            Assert.Equal(5, m.ActiveContainers);
+            HashSet<int> taken = new HashSet<int>();
+            for (int c = 0; c < 5; c++) { int cell = m.ContainerCell(c); Assert.DoesNotContain(cell, reserved); Assert.False(t.River[cell]); Assert.True(taken.Add(cell)); }
+            for (int j = 1; j <= SpatialParams.Jobs; j++) { int cell = m.WorkplaceCell(j); Assert.DoesNotContain(cell, reserved); Assert.False(t.River[cell]); Assert.True(taken.Add(cell)); }
+            for (int h = 1; h <= 6; h++) { int cell = m.HomeCell(h); Assert.DoesNotContain(cell, reserved); Assert.False(t.River[cell]); Assert.True(taken.Add(cell)); }
+            // 未启用的槽位（5–7）：位置 = 首选格（夹到网格内），不占格
+            for (int c = 5; c < SpatialParams.MaxContainers; c++)
                 Assert.Equal(S51Fixture.Cell(t, p.CenterX + p.ContainerDx[c], p.CenterY + p.ContainerDy[c]), m.ContainerCell(c));
-            for (int j = 1; j <= SpatialParams.Jobs; j++)
-                Assert.Equal(S51Fixture.Cell(t, p.CenterX + p.WorkDx[j - 1], p.CenterY + p.WorkDy[j - 1]), m.WorkplaceCell(j));
+            Assert.Equal(new SpatialModel(p, t, 6, reserved.ToArray(), 5).Digest(), m.Digest());
+            Assert.Throws<ArgumentOutOfRangeException>(() => new SpatialModel(p, t, 6, null, SpatialParams.MaxContainers + 1));
+            Assert.Throws<ArgumentException>(() => new SpatialModel(p, t, 6, new int[] { t.Width * t.Height }, 5));
         }
 
         [Fact]

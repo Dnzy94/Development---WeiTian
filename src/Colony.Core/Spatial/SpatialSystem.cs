@@ -32,10 +32,27 @@ namespace Colony.Core.Spatial
         public SpatialModel Model { get { return _model; } }
         public SpatialParams Parameters { get { return _params; } }
 
+        private Func<int[]> _reservedCells;
+        private int _activeContainers = SpatialParams.MaxContainers;
+
+        /// <summary>
+        /// C0（ADR-0046）：装配时配置选址约束，必须在 Attach 之前调用。
+        /// reservedCells 在 Attach 时求值（例如开局农田：与农业系统用同一个确定性函数），建筑不得占用这些格；
+        /// activeContainers = 真实存在的仓储容器数（其余槽位容量为 0，不是建筑）。不调用时保持"全部槽位启用、无保留格"。
+        /// </summary>
+        public void ConfigurePlacement(Func<int[]> reservedCells, int activeContainers)
+        {
+            if (_model != null) throw new InvalidOperationException("必须在 Attach 之前配置选址");
+            if (activeContainers < 1 || activeContainers > SpatialParams.MaxContainers) throw new ArgumentOutOfRangeException("activeContainers");
+            _reservedCells = reservedCells;
+            _activeContainers = activeContainers;
+        }
+
         public void Attach(SimContext context)
         {
             if (_population.Model == null) throw new InvalidOperationException("空间系统必须排在人口系统之后");
-            _model = new SpatialModel(_params, _terrain, _population.Model.HouseholdCount);
+            int[] reserved = _reservedCells == null ? null : _reservedCells();
+            _model = new SpatialModel(_params, _terrain, _population.Model.HouseholdCount, reserved, _activeContainers);
             context.Player.Register(new SpatialPlayerView(this));
             context.Oracle.Register(new SpatialOracleView(this));
         }

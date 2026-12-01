@@ -451,15 +451,14 @@ namespace Colony.Core.Workforce
         // ---------- 农业劳动来源 ----------
 
         /// <summary>
-        /// 今天每个家户用于农事的劳动点：全聚落的农民（适合劳动者）共享一个劳动池（每人 actionsPerWorker 点），
-        /// 按各家户拥有的田数比例分配，余数按家户编号从小到大各补一点。
+        /// 今天每个聚落用于农事的劳动池（ADR-0045）：全聚落的农民（适合劳动者）汇成一个劳动池（每人 actionsPerWorker 点，乘技能效率与创新）。
+        /// 不再按家户拥有的田数拆分（田归聚落所有）。返回长度 = 聚落数（现在为 1）。
         /// </summary>
         public int[] FarmLabor(AgricultureModel agriculture, int actionsPerWorker)
         {
             // S11.2：接入技能效率后，每个农民的劳动点 × 其农业技能的工作速度（千分比）。未接入时与 S6 逐字节相同。
             if (agriculture == null) throw new ArgumentNullException("agriculture");
-            int households = agriculture.Households;
-            int[] labor = new int[households];
+            int[] labor = new int[agriculture.LaborPools];
             if (IsPaused(Job.Farming)) return labor; // U4：农场暂停，今天没有农事劳动（也就没有农事实践）
             long poolMilli = 0;
             for (int id = 1; id <= _pop.PersonCount; id++)
@@ -472,22 +471,7 @@ namespace Colony.Core.Workforce
             }
             if (_education != null) poolMilli += (long)actionsPerWorker * _education.ApprenticeWorkPermille(Job.Farming);
             long pool = poolMilli / 1000;
-            int fields = agriculture.FieldCount;
-            int[] owned = new int[households];
-            for (int i = 0; i < fields; i++) owned[agriculture.OwnerOf(i) - 1]++;
-            long given = 0;
-            for (int h = 0; h < households; h++)
-            {
-                labor[h] = (int)(pool * owned[h] / fields);
-                given += labor[h];
-            }
-            long rest = pool - given;
-            for (int h = 0; h < households && rest > 0; h++)
-            {
-                if (owned[h] == 0) continue;
-                labor[h]++;
-                rest--;
-            }
+            labor[AgricultureModel.SettlementId] = pool > int.MaxValue ? int.MaxValue : (int)pool;
             return labor;
         }
 

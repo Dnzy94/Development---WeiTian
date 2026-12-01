@@ -7,13 +7,15 @@ namespace Colony.Core.Agriculture
 {
     /// <summary>
     /// 农田与作物状态。每块田一个地块（格），状态：空闲（可休耕恢复地力）、生长中、成熟待收。
-    /// - 田的位置与归属在构造时由确定性规则给出（地力排序、按家户轮流分配），之后不变；存档时只校验它们与构造值一致。
+    /// - 田的位置在构造时由确定性规则给出（地力排序），之后不变；所有田归聚落所有（ADR-0045，取代 ADR-0022 的按家户分田），归属记为聚落编号 SettlementId；
+    ///   存档时只校验位置与归属与构造值一致。
     /// - 播种受季节窗口、种子、地力、劳力、积水限制；生长受温度（低于生长温度不长、低于霜冻线整株死亡）限制；
     ///   干旱日（土地湿度低于阈值）与积水日累计成减产；水深达到淹没线整株死亡；成熟后每等一天减产，超过最长等待则烂在地里。
     /// - 收获产量 = 基础产量 x 肥力系数 x 地力 x 干旱 x 积水 x 延误 x 连作，全部整数运算；其中一部分回种子库，其余入食物库。
     /// - 轮作与休耕基础：作物消耗（或恢复）田的「地力」（田自己的状态，不改动土地系统）；空闲田每天恢复地力；
     ///   选择作物时优先选与上一茬不同的作物，连作减产。
-    /// - 劳力：每个家户每天有若干「劳动点」（由系统层按工人数与病残给出），先收获、再播种，按田编号升序。
+    /// - 劳力（ADR-0045）：每个聚落每天一个统一的「劳动池」（现在只有一个聚落，长度为 1；由系统层按工人数与病残给出）。
+    ///   先收获、再播种：收获按（成熟等待天数降序，田编号升序），播种按田编号升序；劳动点用完即止。
     /// </summary>
     public sealed class AgricultureModel
     {
@@ -23,8 +25,12 @@ namespace Colony.Core.Agriculture
         public const int NoCrop = -1;
         public const int DaysPerYear = 360;
 
+        /// <summary>当前唯一聚落的编号（ADR-0045）。田的归属与劳动池都以聚落为单位。</summary>
+        public const int SettlementId = 0;
+        /// <summary>劳动池数 = 聚落数；现在只有一个聚落。</summary>
+        public const int LaborPoolCount = 1;
+
         private readonly AgricultureParams _p;
-        private readonly int _households;
         private readonly int[] _cell;
         private readonly int[] _owner;
         private int[] _stage;
@@ -43,15 +49,13 @@ namespace Colony.Core.Agriculture
         private int _deficitDays;
         private int _lastFoodPermille = -1;
 
-        public AgricultureModel(AgricultureParams parameters, int[] cells, int households)
+        public AgricultureModel(AgricultureParams parameters, int[] cells)
         {
             if (parameters == null) throw new ArgumentNullException("parameters");
             if (cells == null) throw new ArgumentNullException("cells");
-            if (households < 1) throw new ArgumentOutOfRangeException("households");
             parameters.Validate();
             if (cells.Length < 1 || cells.Length > AgricultureParams.MaxFields) throw new ArgumentException("田的数量必须在 1 到 " + AgricultureParams.MaxFields + " 之间");
             _p = parameters;
-            _households = households;
             int n = cells.Length;
             _cell = new int[n];
             _owner = new int[n];
@@ -60,7 +64,7 @@ namespace Colony.Core.Agriculture
                 if (cells[i] < 0) throw new ArgumentException("田的格编号非法");
                 for (int j = 0; j < i; j++) { if (cells[j] == cells[i]) throw new ArgumentException("田的格编号重复"); }
                 _cell[i] = cells[i];
-                _owner[i] = i % households + 1;
+                _owner[i] = SettlementId;
             }
             _stage = new int[n];
             _crop = new int[n];
@@ -114,7 +118,7 @@ namespace Colony.Core.Agriculture
         }
 
         public int FieldCount { get { return _cell.Length; } }
-        public int Households { get { return _households; } }
+        public int LaborPools { get { return LaborPoolCount; } }
         public int ProcessedDays { get { return _processedDays; } }
         public int Harvests { get { return _harvests; } }
         public int CropsLost { get { return _cropsLost; } }
@@ -189,7 +193,7 @@ namespace Colony.Core.Agriculture
 
         /// <summary>
         /// 结算一个游戏日。fertility / moisture / depthMm 是每块田所在格今天的土地肥力、湿度与水深（长度等于田数）；
-        /// labor 是每个家户今天的劳动点（长度等于家户数），收获与播种会扣减它，剩余的由调用方交给生产系统。
+        /// labor 是每个聚落今天的劳动池（长度等于 LaborPools，现在为 1），收获与播种会扣减它，剩余的由调用方交给生产系统。
         /// </summary>
         public void StepDay(int globalDay, int temperature01C, int[] fertility, int[] moisture, int[] depthMm, int[] labor, ResourceModel resources)
         {
@@ -197,7 +201,7 @@ namespace Colony.Core.Agriculture
             int n = _cell.Length;
             if (fertility == null || moisture == null || depthMm == null || fertility.Length != n || moisture.Length != n || depthMm.Length != n)
                 throw new ArgumentException("每块田都需要肥力、湿度与水深");
-            if (labor == null || labor.Length != _households) throw new ArgumentException("劳动点数组长度必须等于家户数");
+            if (labor == null || labor.Length != LaborPoolCount) throw new ArgumentException("劳动池数组长度必须等于聚落数");
             if (resources == null) throw new ArgumentNullException("resources");
             int doy = globalDay % DaysPerYear;
 
@@ -225,10 +229,21 @@ namespace Colony.Core.Agriculture
                 }
             }
 
+            // 收获顺序：等得越久越先收（减少超期损失），同等待天数按田编号；确定性插入排序，田数不超过 64
+            int[] order = new int[n];
+            int ripeCount = 0;
             for (int i = 0; i < n; i++)
             {
-                if (_stage[i] != Ripe || labor[_owner[i] - 1] < 1) continue;
-                labor[_owner[i] - 1]--;
+                if (_stage[i] != Ripe) continue;
+                int k = ripeCount++;
+                while (k > 0 && _ripeDays[order[k - 1]] < _ripeDays[i]) { order[k] = order[k - 1]; k--; }
+                order[k] = i;
+            }
+            for (int oi = 0; oi < ripeCount; oi++)
+            {
+                int i = order[oi];
+                if (labor[_owner[i]] < 1) continue; // 以后多聚落时各池独立，所以不用 break
+                labor[_owner[i]]--;
                 int c = _crop[i];
                 long yield = YieldOf(_p, c, fertility[i], _rest[i], _droughtDays[i], _floodDays[i], _ripeDays[i], _repeat[i] == 1);
                 long seedBack = yield * _p.SeedSharePermille[c] / 1000;
@@ -251,7 +266,7 @@ namespace Colony.Core.Agriculture
 
             for (int i = 0; i < n; i++)
             {
-                if (_stage[i] != Idle || labor[_owner[i] - 1] < 1) continue;
+                if (_stage[i] != Idle || labor[_owner[i]] < 1) continue;
                 if (depthMm[i] > 0 || _rest[i] < _p.MinSowRest) continue;
                 int choice = NoCrop;
                 for (int pass = 0; pass < 2 && choice == NoCrop; pass++)
@@ -267,7 +282,7 @@ namespace Colony.Core.Agriculture
                 }
                 if (choice == NoCrop) continue;
                 resources.TryTake(ResourceKind.Seed, _p.SeedPerField[choice], FlowCause.OutSow, _cell[i]);
-                labor[_owner[i] - 1]--;
+                labor[_owner[i]]--;
                 _repeat[i] = _lastCrop[i] == choice ? 1 : 0;
                 _stage[i] = Growing;
                 _crop[i] = choice;

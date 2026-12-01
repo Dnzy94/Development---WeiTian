@@ -110,16 +110,10 @@ namespace Colony.Runtime
             TalentOracleView talent = sim.Oracle.Get<TalentOracleView>();
             AgricultureOracleView agri = sim.Oracle.Get<AgricultureOracleView>();
 
-            Dictionary<int, List<int>> fieldsOf = new Dictionary<int, List<int>>();
-            if (agri != null)
-            {
-                for (int f = 0; f < agri.FieldCount; f++)
-                {
-                    List<int> l;
-                    if (!fieldsOf.TryGetValue(agri.FieldOwner(f), out l)) { l = new List<int>(); fieldsOf[agri.FieldOwner(f)] = l; }
-                    l.Add(agri.FieldCell(f));
-                }
-            }
+            // ADR-0045：田归聚落所有，农民不再只去"自家的田"；显示层按住所就近挑田（见 WorkDestination）
+            List<int> fieldCells = new List<int>();
+            if (agri != null) for (int f = 0; f < agri.FieldCount; f++) fieldCells.Add(agri.FieldCell(f));
+            int gridWidth = spatial.Width;
 
             _list.Clear();
             _byId.Clear();
@@ -150,10 +144,10 @@ namespace Colony.Runtime
 
                 r.DestinationCell = r.HomeCell;
                 if (teach != 0) { r.Status = ResidentStatus.Teacher; r.LessonSkill = teach; r.DestinationCell = spatial.WorkplaceCell(teach); }
-                else if (Job.IsValid(r.Job) && practiced) { r.Status = ResidentStatus.Working; r.DestinationCell = WorkDestination(id, r, fieldsOf); }
+                else if (Job.IsValid(r.Job) && practiced) { r.Status = ResidentStatus.Working; r.DestinationCell = WorkDestination(id, r, fieldCells, gridWidth); }
                 else if (mentor != 0) { r.Status = ResidentStatus.Apprentice; r.MentorId = mentor; r.LessonSkill = edu.ApprenticeSkill(id); r.DestinationCell = Job.IsValid(pop.JobOf(mentor)) ? spatial.WorkplaceCell(pop.JobOf(mentor)) : r.HomeCell; }
                 else if (attend != 0) { r.Status = ResidentStatus.Student; r.LessonSkill = attend; r.DestinationCell = spatial.WorkplaceCell(attend); }
-                else if (Job.IsValid(r.Job)) { r.Status = ResidentStatus.Idle; r.DestinationCell = WorkDestination(id, r, fieldsOf); } // 岗位是真实分配：去工作点，但显示为 Idle
+                else if (Job.IsValid(r.Job)) { r.Status = ResidentStatus.Idle; r.DestinationCell = WorkDestination(id, r, fieldCells, gridWidth); } // 岗位是真实分配：去工作点，但显示为 Idle
                 else if (r.AgeBand == AgeBand.Child) r.Status = ResidentStatus.Child;
                 else r.Status = ResidentStatus.NoJob;
 
@@ -166,12 +160,30 @@ namespace Colony.Runtime
             return true;
         }
 
-        private static int WorkDestination(int id, ResidentViewModel r, Dictionary<int, List<int>> fieldsOf)
+        /// <summary>
+        /// 农民今天去哪块田（只用于显示路线）：离自家住所最近的 4 块田里按人员编号轮流挑一块（距离相同按田编号）；确定性。
+        /// 其他岗位去工作点。
+        /// </summary>
+        private static int WorkDestination(int id, ResidentViewModel r, List<int> fieldCells, int gridWidth)
         {
-            if (r.Job == Job.Farming)
+            if (r.Job == Job.Farming && fieldCells.Count > 0 && r.HomeCell >= 0)
             {
-                List<int> fields;
-                if (fieldsOf.TryGetValue(r.HouseholdId, out fields) && fields.Count > 0) return fields[id % fields.Count];
+                const int Nearest = 4;
+                int take = fieldCells.Count < Nearest ? fieldCells.Count : Nearest;
+                int[] best = new int[take];
+                int[] bestD = new int[take];
+                int found = 0;
+                for (int f = 0; f < fieldCells.Count; f++)
+                {
+                    int c = fieldCells[f];
+                    int d = System.Math.Abs(c % gridWidth - r.HomeCell % gridWidth) + System.Math.Abs(c / gridWidth - r.HomeCell / gridWidth);
+                    int k = found < take ? found++ : take;
+                    if (k == take) { if (d >= bestD[take - 1]) continue; k = take - 1; }
+                    while (k > 0 && bestD[k - 1] > d) { best[k] = best[k - 1]; bestD[k] = bestD[k - 1]; k--; }
+                    best[k] = c;
+                    bestD[k] = d;
+                }
+                return best[id % found];
             }
             return r.WorkCell;
         }

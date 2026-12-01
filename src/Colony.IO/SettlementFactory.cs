@@ -66,15 +66,19 @@ namespace Colony.IO
             Colony.Core.Population.PopulationParams popParams = PopulationParamFile.Read(P(contentDirectory, "population"));
             preset.ApplyTo(popParams);
             PopulationSystem pop = new PopulationSystem(popParams, life.ReserveSlots);
+            Colony.Core.Agriculture.AgricultureParams agriParams = AgricultureParamFile.Read(P(contentDirectory, "agriculture"));
+            preset.ApplyTo(agriParams);
+            Colony.Core.Storage.StorageParams storageParams = StorageParamFile.Read(P(contentDirectory, "storage"));
             SpatialSystem spatial = new SpatialSystem(SpatialParamFile.Read(P(contentDirectory, "spatial")), terrain, pop);
+            // C0（ADR-0046）：建筑避开开局农田（与农业系统 Attach 时用同一个确定性选田函数，土地系统在空间系统之前挂接），只有真实存在的容器才是建筑
+            TerrainData fieldTerrain = terrain;
+            spatial.ConfigurePlacement(delegate { return Colony.Core.Agriculture.AgricultureModel.SelectFields(agriParams, fieldTerrain, land.Model); }, storageParams.ContainerCount);
             NeedsSystem needs = new NeedsSystem(NeedsParamFile.Read(P(contentDirectory, "needs")), climate, pop);
             HealthSystem health = new HealthSystem(HealthParamFile.Read(P(contentDirectory, "health")), climate, water, pop, needs);
             CalibrationParams calibration = CalibrationParamFile.Read(P(contentDirectory, "calibration"));
             health.ConfigureRespiratoryAggravateCold01C(calibration.RespiratoryAggravateCold01C);
-            Colony.Core.Agriculture.AgricultureParams agriParams = AgricultureParamFile.Read(P(contentDirectory, "agriculture"));
-            preset.ApplyTo(agriParams);
             AgricultureSystem agriculture = new AgricultureSystem(agriParams, terrain, climate, water, land, pop, needs, health, spatial);
-            StorageSystem storage = new StorageSystem(StorageParamFile.Read(P(contentDirectory, "storage")), agriculture, spatial);
+            StorageSystem storage = new StorageSystem(storageParams, agriculture, spatial);
             WorkforceParams workforce = WorkforceParamFile.Read(P(contentDirectory, "workforce"));
             preset.ApplyTo(workforce);
             WorkshopSystem workshop = new WorkshopSystem(WorkshopParamFile.Read(P(contentDirectory, "workshop")), workforce, pop, needs, health, storage, spatial);

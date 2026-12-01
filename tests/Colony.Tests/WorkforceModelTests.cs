@@ -386,7 +386,7 @@ namespace Colony.Tests
             Assert.True(farmers > 0);
             AgriRig agri = AgriRig.Create(7, 3, null);
             int[] labor = m.FarmLabor(agri.M, 4);
-            Assert.Equal(3, labor.Length);
+            Assert.Equal(AgricultureModel.LaborPoolCount, labor.Length); // ADR-0045：一个聚落劳动池，不再按家户拆分
             long sum = 0;
             for (int h = 0; h < labor.Length; h++) { Assert.True(labor[h] >= 0); sum += labor[h]; }
             Assert.Equal(farmers * 4L, sum);

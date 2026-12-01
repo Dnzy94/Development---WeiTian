@@ -416,8 +416,7 @@ namespace Colony.Core.Lifecycle
                 int cell = _agri.CellOf(f);
                 if (cell < 0 || cell >= _cells || _water.DepthMm(cell) <= 0) continue;
                 fieldsHit++;
-                int owner = _agri.OwnerOf(f);
-                if (owner >= 1 && owner <= _households) hit[owner] = true;
+                // ADR-0045：田归聚落所有，被淹的田是聚落层面的损失（计入 FloodLand 后果），不再归到某个"田主家户"的困境
             }
             for (int h = 1; h <= _households; h++)
             {

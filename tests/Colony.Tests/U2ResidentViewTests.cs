@@ -50,9 +50,9 @@ namespace Colony.Tests
                         Assert.Equal(r.Status == ResidentStatus.Working, practiced); // Working ⇔ 上一日真的实践过
                         if (r.Job == Job.Farming && r.DestinationCell != r.WorkCell)
                         {
-                            bool own = false;
-                            for (int f = 0; f < agri.FieldCount; f++) if (agri.FieldCell(f) == r.DestinationCell && agri.FieldOwner(f) == r.HouseholdId) own = true;
-                            Assert.True(own, "农民去的是自己家户的农田");
+                            bool field = false;
+                            for (int f = 0; f < agri.FieldCount; f++) if (agri.FieldCell(f) == r.DestinationCell) field = true;
+                            Assert.True(field, "农民去的是聚落的农田（ADR-0045：田归聚落）");
                         }
                         else Assert.Equal(r.WorkCell, r.DestinationCell);
                         break;

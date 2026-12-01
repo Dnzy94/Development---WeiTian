@@ -151,7 +151,7 @@ namespace Weitian.Unity
             Check("select house", _selection.Selected.StartsWith("House\nHousehold 1"), _selection.Selected);
             yield return SelectWorldPoint(ObjectCenter(WorldView.WorkplaceLabel(Colony.Core.Workforce.Job.Mining)), 70f);
             Check("select quarry (work site)", _selection.Selected.Contains("Quarry") && _selection.Selected.Contains("Recipes"), _selection.Selected);
-            yield return SelectWorldPoint(ObjectCenter("Farm field 1 (household " + FieldOwner() + ")"), 120f);
+            yield return SelectWorldPoint(ObjectCenter(WorldView.FieldLabel(0)), 120f);
             Check("select farm field", _selection.Selected.StartsWith("Farm field"), _selection.Selected);
 
             // 聚落近景截图
@@ -726,9 +726,8 @@ namespace Weitian.Unity
             Check("U3 select workshop (workers, active, recipes)", _selection.Selected.Contains("Workers assigned: " + assigned + "\n") && _selection.Selected.Contains("Active: ")
                 && _selection.Selected.Contains("Recipes: "), _selection.Selected);
 
-            int owner = FieldOwner();
-            yield return SelectWorldPoint(ObjectCenter("Farm field 1 (household " + owner + ")"), 120f);
-            Check("U3 select farm (state, household)", _selection.Selected.StartsWith("Farm field 1\nHousehold: " + owner + "\nField state: "), _selection.Selected);
+            yield return SelectWorldPoint(ObjectCenter(WorldView.FieldLabel(0)), 120f);
+            Check("U3 select farm (state, owner = settlement)", _selection.Selected.StartsWith("Farm field 1\nOwner: settlement\nField state: "), _selection.Selected);
 
             WorldObject store = null;
             foreach (WorldObject o in _renderer.World.Objects) if (o.Kind == WorldObjectKind.Storage) { store = o; break; }
@@ -778,11 +777,5 @@ namespace Weitian.Unity
             return false;
         }
 
-        private int FieldOwner()
-        {
-            foreach (WorldObject o in _renderer.World.Objects)
-                if (o.Kind == WorldObjectKind.Field && o.Id == 0) return _host.Session.Simulation.Oracle.Get<Colony.Core.Agriculture.AgricultureOracleView>().FieldOwner(0);
-            return 0;
-        }
     }
 }

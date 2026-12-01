@@ -126,7 +126,7 @@ namespace Colony.Tests
             if (tweak != null) tweak(rig.P);
             int[] cells = new int[fields];
             for (int i = 0; i < fields; i++) cells[i] = 100 + i;
-            rig.M = new AgricultureModel(rig.P, cells, households);
+            rig.M = new AgricultureModel(rig.P, cells); // ADR-0045：田归聚落；households 只决定测试里汇入聚落劳动池的人数
             rig.R = new ResourceModel(rig.P.InitialStock);
             rig.Households = households;
             rig.Fert = new int[fields];
@@ -136,11 +136,10 @@ namespace Colony.Tests
             return rig;
         }
 
+        /// <summary>ADR-0045：聚落劳动池（长度 = 聚落数 1）= households 个家户各贡献 each 点。</summary>
         public static int[] Labor(int households, int each)
         {
-            int[] labor = new int[households];
-            for (int h = 0; h < households; h++) labor[h] = each;
-            return labor;
+            return new int[] { households * each };
         }
 
         /// <summary>在年内第 doy 天结算一天（全局日 = 360 + doy，与游戏的日历一致）。</summary>

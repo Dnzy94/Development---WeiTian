@@ -94,7 +94,7 @@ namespace Colony.Core.Agriculture
                 throw new InvalidOperationException("农业系统必须排在气候、水、土地、人口、需求、健康系统之后");
             if (_spatial != null && _spatial.Model == null) throw new InvalidOperationException("农业系统必须排在空间系统之后");
             int[] cells = AgricultureModel.SelectFields(_params, _terrain, _land.Model);
-            _model = new AgricultureModel(_params, cells, _population.Model.HouseholdCount);
+            _model = new AgricultureModel(_params, cells);
             _resources = new ResourceModel(_params.InitialStock);
             context.Player.Register(new AgriculturePlayerView(this));
             context.Oracle.Register(new AgricultureOracleView(this));
@@ -126,26 +126,30 @@ namespace Colony.Core.Agriculture
                 moisture[i] = _land.Model.Moisture(cell);
                 depth[i] = _water.Model.DepthMm(cell);
             }
-            int households = _model.Households;
-            int[] labor = new int[households];
+            // ADR-0045：每个聚落一个统一劳动池（现在只有一个聚落）
+            int pools = _model.LaborPools;
+            int[] labor = new int[pools];
             if (LaborSource != null)
             {
                 int[] supplied = LaborSource(_model);
-                if (supplied == null || supplied.Length != households) throw new InvalidOperationException("劳动来源必须返回每个家户一项");
-                for (int h = 0; h < households; h++) labor[h] = supplied[h] < 0 ? 0 : supplied[h];
+                if (supplied == null || supplied.Length != pools) throw new InvalidOperationException("劳动来源必须返回每个聚落一项");
+                for (int k = 0; k < pools; k++) labor[k] = supplied[k] < 0 ? 0 : supplied[k];
             }
             else
             {
-                for (int h = 1; h <= households; h++)
+                // 没有劳动力系统时（夹具链路）：全体家户的可劳动工人汇成聚落劳动池
+                long pool = 0;
+                for (int h = 1; h <= _needs.Model.HouseholdCount; h++)
                 {
                     int workers = _needs.Model.Workers(h) - _health.Model.HouseholdIncapacitatedWorkers(h);
                     if (workers < 0) workers = 0;
-                    labor[h - 1] = workers * _params.ActionsPerWorker;
+                    pool += (long)workers * _params.ActionsPerWorker;
                 }
+                labor[AgricultureModel.SettlementId] = pool > int.MaxValue ? int.MaxValue : (int)pool;
             }
             _model.StepDay(globalDay, weather.Temperature01C, fertility, moisture, depth, labor, _resources);
             long leftover = 0;
-            for (int h = 0; h < households; h++) leftover += labor[h];
+            for (int k = 0; k < pools; k++) leftover += labor[k];
             _leftoverLabor = leftover;
 
             int satisfaction;

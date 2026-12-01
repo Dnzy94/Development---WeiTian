@@ -173,7 +173,7 @@ namespace Colony.Tests
                         workplace = true;
                         break;
                     case WorldObjectKind.Field:
-                        Assert.Contains("Household: " + agri.FieldOwner(o.Id) + "\n", text);
+                        Assert.Contains("Owner: settlement\n", text); // ADR-0045：田归聚落所有
                         Assert.Contains("Field state: " + WorldView.FieldStageLabel(agri.FieldStage(o.Id)), text);
                         field = true;
                         break;

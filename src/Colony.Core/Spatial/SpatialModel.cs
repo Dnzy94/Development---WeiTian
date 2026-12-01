@@ -6,62 +6,111 @@ using Colony.Core.World;
 namespace Colony.Core.Spatial
 {
     /// <summary>
-    /// 空间模型：家户住所、仓储容器、岗位工作点各占一个世界格（复用地形的网格）。
-    /// 构造规则（确定性）：容器与工作点 = 聚落中心 + 参数偏移（夹到网格内）；
-    /// 住所 = 从中心向外，按（到中心的格子距离，格号）升序，跳过河流格与已被容器或工作点占用的格，第 h 个家户取第 h 个。
+    /// 空间模型：家户住所、仓储容器、岗位工作点各占一个世界格（复用地形的网格；一个 Core 格 = 将来的 4 × 4 建造格，ADR-0046）。
+    /// 构造规则（确定性，C0 / ADR-0046）：
+    /// - 合法格 = 在网格内、不是河道、不是保留格（开局农田）、不是聚落中心空地、没有被别的建筑占用；
+    /// - 启用的容器与工作点：首选 = 聚落中心 + 参数偏移（夹到网格内）；首选合法就用它，否则取到首选格距离最近的合法格（同距离取格号小者）；
+    /// - 未启用的容器槽位（编号 ≥ 启用数，容量为 0）不是建筑：位置 = 首选格，不占格、不检查合法性；
+    /// - 住所 = 从中心向外，按（到中心的格子距离，格号）升序取合法格，第 h 个家户取第 h 个；
+    /// - 聚落中心格（不是河道时）保留为中心空地，不放建筑。
     /// 位置是存档状态（读档时校验在网格内与数量一致），参与状态哈希。不做动画、移动与寻路。
     /// </summary>
     public sealed class SpatialModel
     {
         private readonly int _width;
         private readonly int _height;
+        private readonly int _activeContainers;
         private int[] _home;
         private int[] _container;
         private int[] _work;
 
+        /// <summary>不排除任何保留格、全部容器槽位都视为启用（测试与夹具链路用）。</summary>
         public SpatialModel(SpatialParams parameters, TerrainData terrain, int households)
+            : this(parameters, terrain, households, null, SpatialParams.MaxContainers)
+        {
+        }
+
+        /// <param name="reservedCells">建筑不得占用的格（开局农田）；可为 null。</param>
+        /// <param name="activeContainers">真实存在的仓储容器数（其余槽位容量为 0，不是建筑）。</param>
+        public SpatialModel(SpatialParams parameters, TerrainData terrain, int households, int[] reservedCells, int activeContainers)
         {
             if (parameters == null) throw new ArgumentNullException("parameters");
             if (terrain == null) throw new ArgumentNullException("terrain");
             if (households < 0) throw new ArgumentOutOfRangeException("households");
+            if (activeContainers < 0 || activeContainers > SpatialParams.MaxContainers) throw new ArgumentOutOfRangeException("activeContainers");
             parameters.Validate();
             _width = terrain.Width;
             _height = terrain.Height;
+            _activeContainers = activeContainers;
             int cells = _width * _height;
             int center = Cell(parameters.CenterX, parameters.CenterY);
+            bool[] blocked = new bool[cells];
+            for (int c = 0; c < cells; c++) blocked[c] = terrain.River[c];
+            if (reservedCells != null)
+            {
+                for (int i = 0; i < reservedCells.Length; i++)
+                {
+                    int c = reservedCells[i];
+                    if (c < 0 || c >= cells) throw new ArgumentException("保留格不在网格内: " + c);
+                    blocked[c] = true;
+                }
+            }
+            blocked[center] = true; // 中心空地（是河道时本来就不合法）
             _container = new int[SpatialParams.MaxContainers];
             _work = new int[SpatialParams.Jobs];
-            bool[] used = new bool[cells];
             for (int c = 0; c < _container.Length; c++)
             {
-                _container[c] = Cell(parameters.CenterX + parameters.ContainerDx[c], parameters.CenterY + parameters.ContainerDy[c]);
-                used[_container[c]] = true;
+                int preferred = Cell(parameters.CenterX + parameters.ContainerDx[c], parameters.CenterY + parameters.ContainerDy[c]);
+                if (c >= activeContainers) { _container[c] = preferred; continue; }
+                _container[c] = Place(preferred, blocked, "仓储容器 " + c);
+                blocked[_container[c]] = true;
             }
             for (int j = 0; j < _work.Length; j++)
             {
-                _work[j] = Cell(parameters.CenterX + parameters.WorkDx[j], parameters.CenterY + parameters.WorkDy[j]);
-                used[_work[j]] = true;
+                int preferred = Cell(parameters.CenterX + parameters.WorkDx[j], parameters.CenterY + parameters.WorkDy[j]);
+                _work[j] = Place(preferred, blocked, "工作点 " + (j + 1));
+                blocked[_work[j]] = true;
             }
             _home = new int[households];
             for (int h = 0; h < households; h++)
             {
-                int best = -1;
-                int bestDistance = int.MaxValue;
-                for (int cell = 0; cell < cells; cell++)
-                {
-                    if (used[cell] || terrain.River[cell]) continue;
-                    int d = GridMetric.Distance(_width, center, cell);
-                    if (d < bestDistance)
-                    {
-                        best = cell;
-                        bestDistance = d;
-                    }
-                }
+                int best = Nearest(center, blocked);
                 if (best < 0) throw new InvalidOperationException("没有足够的空格给所有家户安家");
                 _home[h] = best;
-                used[best] = true;
+                blocked[best] = true;
             }
         }
+
+        /// <summary>首选格合法就用它，否则取最近的合法格。</summary>
+        private int Place(int preferred, bool[] blocked, string what)
+        {
+            if (!blocked[preferred]) return preferred;
+            int best = Nearest(preferred, blocked);
+            if (best < 0) throw new InvalidOperationException("没有合法的格给" + what);
+            return best;
+        }
+
+        /// <summary>到 origin 格子距离最近的合法格；同距离取格号小者；没有时返回 -1。</summary>
+        private int Nearest(int origin, bool[] blocked)
+        {
+            int best = -1;
+            int bestDistance = int.MaxValue;
+            int cells = _width * _height;
+            for (int cell = 0; cell < cells; cell++)
+            {
+                if (blocked[cell]) continue;
+                int d = GridMetric.Distance(_width, origin, cell);
+                if (d < bestDistance)
+                {
+                    best = cell;
+                    bestDistance = d;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>真实存在的仓储容器数（编号小于它的容器是建筑）。</summary>
+        public int ActiveContainers { get { return _activeContainers; } }
 
         private int Cell(int x, int y)
         {

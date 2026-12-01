@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Colony.Core.Health;
 using Colony.Core.Kernel;
+using Colony.Core.Agriculture;
 using Colony.Core.Lifecycle;
 using Colony.Core.Needs;
 using Colony.Core.Population;
@@ -334,7 +335,7 @@ namespace Colony.Tests
                 };
                 S7Rig control = S7Rig.Create(seed, tweak, HealthFixture.NoRisk(), 90);
                 if (control.Water.WetCells == 0) continue;
-                int owner = control.Agri.OwnerOf(0);
+                int owner = S7Rig.ExposedHousehold; // ADR-0045：住所被淹的家户
                 control.Days(10);
                 if (control.Life.BirthsOf(owner) == 0) continue;
                 S7Rig flooded = S7Rig.Create(seed, tweak, HealthFixture.NoRisk(), 90);
@@ -592,7 +593,7 @@ namespace Colony.Tests
         // ---------- 洪水、疾病暴发 ----------
 
         [Fact]
-        public void Flood_DamagesWetLand_AndAffectsTheHouseholdsOwningFloodedFields()
+        public void Flood_DamagesWetLand_AndAffectsOnlyHouseholdsWhoseHomesAreFlooded()
         {
             S7Rig r = S7Rig.Create(3UL, delegate (LifecycleParams p) { p.BirthChance10k = 0; }, HealthFixture.NoRisk(), 90);
             Assert.True(r.Water.WetCells > 0, "测试前提：大雨后应有积水格");
@@ -605,10 +606,14 @@ namespace Colony.Tests
             r.StepDay();
             Assert.True(floodEvent > 0);
             Assert.Equal(1, r.Life.FloodsProcessed);
-            int owner = r.Agri.OwnerOf(0);
-            Assert.InRange(owner, 1, r.Pop.HouseholdCount);
+            // ADR-0045：田归聚落；被淹的田 0 只计入 FloodLand（聚落层面），受灾家户只来自住所被淹（测试台把家户 1 的住所放在积水格）
+            Assert.Equal(AgricultureModel.SettlementId, r.Agri.OwnerOf(0));
+            int owner = S7Rig.ExposedHousehold;
+            Assert.True(r.Water.DepthMm(r.Space.HomeCell(owner)) > 0);
             int cell = r.Agri.CellOf(0);
             Assert.True(r.Water.DepthMm(cell) > 0);
+            for (int h = 1; h <= r.Pop.HouseholdCount; h++)
+                if (r.Water.DepthMm(r.Space.HomeCell(h)) <= 0) Assert.Equal(0, r.Life.FloodHitsOf(h));
             Assert.Equal(r.Params.LandDamage, r.Life.LandDamage(cell));
             Assert.Equal(1, r.Life.FloodHitsOf(owner));
             Assert.Equal(r.Params.HardshipFlood, r.Life.Hardship(owner));

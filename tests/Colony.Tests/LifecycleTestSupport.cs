@@ -294,9 +294,37 @@ namespace Colony.Tests
             for (int c = 0; c < r.Water.CellCount && wet < 0; c++) { if (r.Water.DepthMm(c) > 0) wet = c; }
             int[] cells = new int[3];
             for (int i = 0; i < cells.Length; i++) cells[i] = wet >= 0 && i == 0 ? wet : 100 + i;
-            r.Agri = new AgricultureModel(AgriFixture.Agri(), cells, r.Pop.HouseholdCount);
+            r.Agri = new AgricultureModel(AgriFixture.Agri(), cells);
+            // ADR-0045：田归聚落，田被淹不再让"田主家户"受灾；受灾家户只来自住所被淹。测试台把家户 1 的住所放在积水格上
+            if (wet >= 0 && r.Pop.HouseholdCount >= ExposedHousehold) MoveHome(r.Space, ExposedHousehold, wet);
             r.Life = new LifecycleModel(seed, r.Params, r.Pop, r.Needs, r.Health, r.Records, r.Space, r.Agri, r.Water);
             return r;
+        }
+
+        /// <summary>洪水测试中住所在积水格上的家户。</summary>
+        public const int ExposedHousehold = 1;
+
+        /// <summary>经由公开的读档路径改写一个家户的住所格（其余位置不变）。只用于测试。</summary>
+        public static void MoveHome(SpatialModel m, int household, int cell)
+        {
+            byte[] bytes;
+            using (MemoryStream ms = new MemoryStream())
+            {
+                using (BinaryWriter w = new BinaryWriter(ms, System.Text.Encoding.UTF8, true))
+                {
+                    BinarySerializer s = new BinarySerializer(w);
+                    int width = m.Width, height = m.Height, homes = m.HouseholdCount;
+                    s.Serialize(ref width);
+                    s.Serialize(ref height);
+                    s.Serialize(ref homes);
+                    for (int h = 1; h <= homes; h++) { int c = h == household ? cell : m.HomeCell(h); s.Serialize(ref c); }
+                    for (int k = 0; k < SpatialParams.MaxContainers; k++) { int c = m.ContainerCell(k); s.Serialize(ref c); }
+                    for (int j = 1; j <= SpatialParams.Jobs; j++) { int c = m.WorkplaceCell(j); s.Serialize(ref c); }
+                }
+                bytes = ms.ToArray();
+            }
+            using (MemoryStream ms = new MemoryStream(bytes, false))
+            using (BinaryReader r = new BinaryReader(ms)) { m.Serialize(new BinarySerializer(r)); }
         }
 
         public static S7Rig Create(ulong seed) { return Create(seed, null, null, 0); }
