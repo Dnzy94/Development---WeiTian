@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Colony.Core.Agriculture;
+using Colony.Core.Construction;
 using Colony.Core.Health;
 using Colony.Core.Kernel;
 using Colony.Core.Needs;
@@ -152,6 +153,20 @@ namespace Colony.Core.Workforce
         private SkillEfficiencyParams _efficiency;
 
         private bool _worksiteControl;
+        private ConstructionSystem _construction;
+
+        /// <summary>
+        /// C2（ADR-0048）：接入施工岗位（装配期，由 ConstructionSystem.ConnectWorkforce 调用）。接入后劳动力模型多一个岗位 Job.Construction
+        /// （没有技能），目标人数与优先级进存档，存档指纹随之改变。不接入时与 C1 及以前逐字节相同。
+        /// </summary>
+        public void ConfigureConstruction(ConstructionSystem construction)
+        {
+            if (_model != null) throw new InvalidOperationException("施工岗位必须在 Attach 之前接入");
+            if (construction == null) throw new ArgumentNullException("construction");
+            _construction = construction;
+        }
+
+        public bool HasConstruction { get { return _construction != null; } }
 
         /// <summary>
         /// U4：接入工作点暂停（装配期，Attach 之前）。接入后劳动力模型多存一个暂停位图，工坊与农事劳动读取它；
@@ -166,7 +181,7 @@ namespace Colony.Core.Workforce
         private ulong SaveFingerprint()
         {
             ulong f = _params.Fingerprint();
-            if (_efficiency == null && !_worksiteControl) return f;
+            if (_efficiency == null && !_worksiteControl && _construction == null) return f;
             HashSerializer h = new HashSerializer();
             h.Serialize(ref f);
             if (_efficiency != null)
@@ -178,6 +193,13 @@ namespace Colony.Core.Workforce
             {
                 int tag = 0x55344D47; // "U4MG"：存档带工作点暂停字段
                 h.Serialize(ref tag);
+            }
+            if (_construction != null)
+            {
+                int tag = 0x43324342; // "C2CB"：存档带施工岗位字段
+                h.Serialize(ref tag);
+                ulong c = _construction.Parameters.Fingerprint();
+                h.Serialize(ref c);
             }
             return h.Hash;
         }
@@ -204,6 +226,13 @@ namespace Colony.Core.Workforce
             {
                 _model.EnableWorksiteControl();
                 _workshop.Model.SetJobPaused(_model.IsPaused); // 运行时接线：工坊读暂停状态（状态本身存在劳动力模型里）
+            }
+            if (_construction != null)
+            {
+                if (_construction.Model == null) throw new InvalidOperationException("劳动力系统必须排在建造系统之后");
+                ConstructionSystem c = _construction;
+                _model.EnableConstruction(c.Parameters.DefaultQuota, c.Parameters.DefaultPriority,
+                    delegate { return c.Model.Demand(); }, delegate { return c.Model.WorkCell(); });
             }
             int actions = _agriculture.Parameters.ActionsPerWorker;
             _agriculture.LaborSource = delegate (AgricultureModel agriculture) { return _model.FarmLabor(agriculture, actions); };

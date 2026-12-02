@@ -368,7 +368,7 @@ namespace Colony.Runtime
                 if (pop.HouseholdOf(id) == 0 || !pop.IsAlive(id)) continue;
                 if (needs.BandOf(id) == Colony.Core.Needs.AgeBand.Worker) labor.WorkingAgeAdults++;
                 bool fit = wf.IsFit(id);
-                if (Job.IsValid(pop.JobOf(id))) labor.Assigned++;
+                if (Job.IsValid(pop.JobOf(id)) || pop.JobOf(id) == Job.Construction) labor.Assigned++; // C2：施工者也是有岗位的人
                 if (!fit) { if (needs.BandOf(id) == Colony.Core.Needs.AgeBand.Worker) labor.Unfit++; continue; }
                 labor.FitAdults++;
                 if (pop.JobOf(id) != Job.None) continue;

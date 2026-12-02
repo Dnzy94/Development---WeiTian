@@ -524,7 +524,7 @@ namespace Colony.Core.Education
                 int i = id - 1;
                 if (!_pop.IsAlive(id)) continue;
                 int job = _pop.JobOf(id);
-                if (job != Job.None && _work.IsFit(id))
+                if (Job.IsValid(job) && _work.IsFit(id)) // C2：施工岗位没有技能，不做"在岗学习"（显式例外）
                 {
                     int cap = Capacity(id);
                     _lostPermille += 1000 - cap;
@@ -623,7 +623,7 @@ namespace Colony.Core.Education
             {
                 if (!_pop.IsAlive(id)) continue;
                 int job = _pop.JobOf(id);
-                if (job == Job.None || !_work.IsFit(id)) { _teacherReason[id - 1] = TeacherNotWorking; continue; }
+                if (!Job.IsValid(job) || !_work.IsFit(id)) { _teacherReason[id - 1] = TeacherNotWorking; continue; } // C2：施工岗位没有技能，不授课
                 workers++;
                 if (_work.IsReserved(id)) { _teacherReason[id - 1] = TeacherReserved; continue; }
                 if (_work.Priority(job) < _priority) { _teacherReason[id - 1] = TeacherPriorityProtected; continue; }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Colony.Core.World;
@@ -218,6 +219,9 @@ namespace Weitian.Unity
 
             // ===== U6-B：事件流、来访者、家户小传（UI 回调测试；真实点击见 tools/u4_gui_test.ps1）=====
             yield return RunU6();
+
+            // ===== C2：建造（放置预览、合法性三色、修路与桥、施工到完工、存读档、UI 不改 Core）=====
+            yield return RunC2();
 
             _log.Append(_allPass ? "RESULT: PASS\n" : "RESULT: FAIL\n");
             File.WriteAllText(_logPath, _log.ToString());
@@ -768,6 +772,149 @@ namespace Weitian.Unity
             GameSession direct = new GameSession(ContentLocator.Find(), GameSession.DebugSeed, _host.Session.PresetName);
             direct.StepTicks((int)Tick);
             Check("UI did not change Core (StateHash == direct stepping)", direct.StateHash() == Hash, "tick " + Tick + "  " + Hash.ToString("X16"));
+        }
+
+        // ---------- C2 建造 ----------
+
+        private GameSession _c2Mirror;
+
+        /// <summary>同一条命令同时发给游戏会话与对照会话（对照会话不经过任何 UI，用来证明 UI 不改 Core）。</summary>
+        private void C2Do(Colony.Core.Kernel.ICommand mirrorCommand)
+        {
+            _c2Mirror.Simulation.Enqueue(mirrorCommand);
+        }
+
+        private void C2Step(int days)
+        {
+            _host.Session.StepDays(days);
+            _c2Mirror.StepDays(days);
+        }
+
+        private IEnumerator RunC2()
+        {
+            PlayerHud hud = GetComponent<PlayerHud>();
+            ConstructionController build = GetComponent<ConstructionController>();
+            hud.PressNewGame("normal");
+            for (int f = 0; f < 4; f++) yield return null;
+            _c2Mirror = new GameSession(ContentLocator.Find(), GameSession.DebugSeed, "normal");
+            ConstructionView view = build.View;
+            Check("C2 build controller attached to the new game", build != null && view != null && ReferenceEquals(view.Session, _host.Session), "");
+            if (build == null || view == null) yield break;
+            Colony.Core.Construction.ConstructionPlayerView cp = view.Player;
+            int hutDef = 0, shedDef = 5;
+            Check("C2 building list (13 buildings + road tool)", view.BuildableDefs().Count == 13 && cp.DefCount == ConstructionView.DefKeys.Length,
+                view.BuildableDefs().Count + " buildings, " + cp.DefCount + " definitions");
+            Check("C2 grid: 4 x 4 build lots per Core cell", cp.LotsWide == _renderer.World.Width * 4 && cp.LotsHigh == _renderer.World.Height * 4, cp.LotsWide + " x " + cp.LotsHigh);
+
+            // 预览：水上红色（OverWater），中心附近能找到绿色 / 黄色
+            build.SelectBuilding(hutDef);
+            int water = FindCell(c => _renderer.World.IsWater(c) && _renderer.World.TerrainClassAt(c) == Colony.Core.World.TerrainClass.River);
+            int wx = _renderer.World.CellX(water) * 4 + 2, wy = _renderer.World.CellY(water) * 4 + 2, bx, by;
+            Colony.Core.Construction.PlacementResult wet = build.PreviewBuildingAtLot(hutDef, wx, wy, 0, out bx, out by);
+            Check("C2 preview over water is red with reason OverWater", wet.Status == Colony.Core.Construction.PlacementStatus.Invalid
+                && (wet.Reasons & Colony.Core.Construction.PlacementReason.OverWater) != 0, ConstructionView.ReasonText(wet.Reasons));
+            int fieldCell = FindCell(c => { foreach (WorldObject o in _renderer.World.Objects) if (o.Kind == WorldObjectKind.Field && o.Cell == c) return true; return false; });
+            Colony.Core.Construction.PlacementResult onField = build.PreviewBuildingAtLot(hutDef, _renderer.World.CellX(fieldCell) * 4 + 2, _renderer.World.CellY(fieldCell) * 4 + 2, 0, out bx, out by);
+            Check("C2 preview on a farm field is red (OnActiveField)", (onField.Reasons & Colony.Core.Construction.PlacementReason.OnActiveField) != 0, ConstructionView.ReasonText(onField.Reasons));
+            int sx = -1, sy = -1;
+            int cx = _renderer.World.CellX(_renderer.World.CenterCell) * 4 + 2, cy = _renderer.World.CellY(_renderer.World.CenterCell) * 4 + 2;
+            for (int r = 4; r < 60 && sx < 0; r++)
+                for (int dy = -r; dy <= r && sx < 0; dy++)
+                    for (int dx = -r; dx <= r && sx < 0; dx++)
+                    {
+                        if (Math.Abs(dx) + Math.Abs(dy) != r) continue;
+                        Colony.Core.Construction.PlacementResult pr = build.PreviewBuildingAtLot(shedDef, cx + dx, cy + dy, 0, out bx, out by);
+                        if (pr.Status == Colony.Core.Construction.PlacementStatus.Valid) { sx = bx; sy = by; }
+                    }
+            Check("C2 a green (valid) site exists near the village", sx >= 0, sx + "," + sy);
+            if (sx < 0) yield break;
+            _camera.LookAt(new Vector3((sx + 1) * _renderer.CellSize / 4f, 0f, (sy + 1.5f) * _renderer.CellSize / 4f), 70f);
+            build.SelectBuilding(shedDef);
+            yield return null;
+            yield return null;
+            ScreenCapture.CaptureScreenshot(Path.ChangeExtension(_logPath, null) + "-c2-preview.png");
+            yield return new WaitForSecondsRealtime(0.4f);
+
+            // 腾出人手（施工岗位只从空闲的人里补，优先级不抢人），放柴棚（与点击确认相同的命令）
+            Colony.Core.Kernel.ICommand q1 = new Colony.Core.Workforce.SetQuotaCommand(Colony.Core.Workforce.Job.Textile, 0);
+            Colony.Core.Kernel.ICommand q2 = new Colony.Core.Workforce.SetQuotaCommand(Colony.Core.Workforce.Job.Crafting, 0);
+            _host.Session.Simulation.Enqueue(q1); C2Do(new Colony.Core.Workforce.SetQuotaCommand(Colony.Core.Workforce.Job.Textile, 0));
+            _host.Session.Simulation.Enqueue(q2); C2Do(new Colony.Core.Workforce.SetQuotaCommand(Colony.Core.Workforce.Job.Crafting, 0));
+            view.PlaceBuilding(shedDef, sx, sy, 0); C2Do(new Colony.Core.Construction.PlaceBuildingCommand(shedDef, sx, sy, 0));
+            // 一段路：柴棚附近找一段合法的 6 格横路（与玩家拖动修路相同的检查）
+            int rx = sx, ry = sy + 4;
+            Colony.Core.Construction.PlacementResult road = cp.CheckRoad(rx, ry, rx + 5, ry);
+            for (int dy = 3; dy <= 16 && !road.IsValid; dy++)
+                for (int dx = -8; dx <= 8 && !road.IsValid; dx++)
+                {
+                    rx = sx + dx; ry = sy + dy;
+                    road = cp.CheckRoad(rx, ry, rx + 5, ry);
+                }
+            if (road.IsValid) { view.PlaceRoad(rx, ry, rx + 5, ry); C2Do(new Colony.Core.Construction.PlaceRoadCommand(rx, ry, rx + 5, ry)); }
+            // 一座桥：找一行从陆地穿过河道到对岸
+            int b0x = -1, b0y = -1, b1x = -1;
+            for (int y = 8; y < cp.LotsHigh - 8 && b0x < 0; y++)
+                for (int x = 4; x < cp.LotsWide - 12 && b0x < 0; x++)
+                {
+                    if (IsRiverLot(x, y) || !IsRiverLot(x + 1, y)) continue;
+                    int e = x + 1;
+                    while (e < cp.LotsWide - 4 && IsRiverLot(e, y)) e++;
+                    if (cp.CheckRoad(x, y, e, y).IsValid) { b0x = x; b0y = y; b1x = e; }
+                }
+            if (b0x >= 0) { view.PlaceRoad(b0x, b0y, b1x, b0y); C2Do(new Colony.Core.Construction.PlaceRoadCommand(b0x, b0y, b1x, b0y)); }
+            C2Step(1);
+            build.StopPlacing();
+            yield return null;
+            yield return null;
+            int bridges = 0;
+            for (int s = 1; s <= cp.SiteCount; s++) if (cp.SiteDef(s) == cp.BridgeDef) bridges++;
+            Check("C2 placed: site registered in Core and drawn", cp.SiteCount >= 1 && cp.SiteDef(1) == shedDef && build.ShownSites >= 1,
+                cp.SiteCount + " sites, " + build.ShownSites + " drawn, state " + ConstructionView.StateName(cp.SiteState(1)));
+            Check("C2 road and bridge placed as grid entities", road.IsValid && b0x >= 0 && bridges == b1x - b0x - 1 && cp.RoadShapeAt(b0x + 1, b0y) == Colony.Core.Construction.RoadShape.Bridge,
+                "road " + (road.IsValid ? "ok" : ConstructionView.ReasonText(road.Reasons)) + ", bridge lots " + bridges);
+
+            // 施工：送料 → 施工 → 完工（真实时间）
+            HashSet<int> seen = new HashSet<int>();
+            int days = 0;
+            while (cp.SiteState(1) != Colony.Core.Construction.ConstructionState.Complete && days < 120)
+            {
+                C2Step(1);
+                days++;
+                seen.Add(cp.SiteState(1));
+                if (days == 3)
+                {
+                    yield return null;
+                    yield return null;
+                    _log.Append("      C2 site after 3 days: ").Append(view.DescribeSite(1)).Append('\n');
+                    ScreenCapture.CaptureScreenshot(Path.ChangeExtension(_logPath, null) + "-c2-site.png");
+                    yield return new WaitForSecondsRealtime(0.4f);
+                }
+            }
+            yield return null;
+            yield return null;
+            Check("C2 builders deliver materials and build to completion", cp.SiteState(1) == Colony.Core.Construction.ConstructionState.Complete
+                && seen.Contains(Colony.Core.Construction.ConstructionState.UnderConstruction) && cp.Completed >= 1,
+                "complete after " + days + " days; " + view.BuildersText());
+            ScreenCapture.CaptureScreenshot(Path.ChangeExtension(_logPath, null) + "-c2-complete.png");
+            yield return new WaitForSecondsRealtime(0.4f);
+
+            // 存读档：建造状态完整保留
+            ulong before = Hash;
+            GameSession loaded = new GameSession(ContentLocator.Find(), GameSession.DebugSeed, "normal");
+            loaded.Load(_host.Session.Save());
+            Colony.Core.Construction.ConstructionPlayerView lp = loaded.Simulation.Player.Get<Colony.Core.Construction.ConstructionPlayerView>();
+            bool same = lp.SiteCount == cp.SiteCount;
+            for (int s = 1; same && s <= cp.SiteCount; s++)
+                same = lp.SiteState(s) == cp.SiteState(s) && lp.SiteProgressPermille(s) == cp.SiteProgressPermille(s) && lp.SiteX(s) == cp.SiteX(s) && lp.SiteY(s) == cp.SiteY(s);
+            Check("C2 save/load keeps all construction state", loaded.StateHash() == before && same, cp.SiteCount + " sites  StateHash " + before.ToString("X16"));
+            _log.Append("      C2 StateHash ").Append(before.ToString("X16")).Append(" at tick ").Append(Tick).Append('\n');
+            Check("C2 UI did not change Core (same commands, direct stepping)", _c2Mirror.StateHash() == Hash, "tick " + Tick + "  " + Hash.ToString("X16"));
+        }
+
+        private bool IsRiverLot(int lx, int ly)
+        {
+            int c = (ly / 4) * _renderer.World.Width + lx / 4;
+            return c >= 0 && c < _renderer.World.CellCount && _renderer.World.TerrainClassAt(c) == Colony.Core.World.TerrainClass.River;
         }
 
         private bool Occupied(int cell)

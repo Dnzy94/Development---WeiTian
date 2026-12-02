@@ -147,7 +147,7 @@ namespace Colony.Core.Skills
                     if (_pop.HouseholdOf(id) == 0 || !_pop.IsAlive(id) || !_work.IsHealthy(id)) continue;
                     if (_pop.AgeDays(id) / 360 < _p.ReaderMinAgeYears) continue;
                     int job = _pop.JobOf(id);
-                    if (job == Job.None) job = _edu.Interest(id) + 1;
+                    if (!Job.IsValid(job)) job = _edu.Interest(id) + 1; // C2：施工岗位没有技能，按兴趣读书
                     int best = BestBook(job);
                     if (best == 0) continue;
                     int cap = _quality[best - 1] < _p.ReadingCapSkill ? _quality[best - 1] : _p.ReadingCapSkill;

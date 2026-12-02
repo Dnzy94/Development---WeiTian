@@ -364,6 +364,7 @@ namespace Colony.Runtime
                 case Job.Crafting: return "Crafting";
                 case Job.Textile: return "Textile";
                 case Job.Cooking: return "Cooking";
+                case Job.Construction: return "Construction";
                 default: return "Job " + job;
             }
         }

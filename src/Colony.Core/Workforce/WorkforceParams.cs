@@ -15,6 +15,14 @@ namespace Colony.Core.Workforce
         public const int Cooking = 6;
         public const int Count = 6;
 
+        /// <summary>
+        /// C2（ADR-0048）：施工岗位。它在 6 个"技能岗位"之外：没有对应技能（技能下标 = 岗位编号 − 1 的规则不适用），
+        /// 不参与技能成长、资格、师徒、正式教育、书、创新与规范。IsValid 仍然只认 1..Count；只有装配了建造系统的劳动力模型
+        /// （WorkforceModel.HasConstruction）才接受这个编号。
+        /// </summary>
+        public const int Construction = 7;
+
+        /// <summary>技能岗位（1..Count）：岗位编号 − 1 就是技能下标。施工岗位不是技能岗位。</summary>
         public static bool IsValid(int job) { return job >= 1 && job <= Count; }
     }
 

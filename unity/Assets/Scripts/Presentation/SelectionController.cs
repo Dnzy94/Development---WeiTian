@@ -66,6 +66,7 @@ namespace Weitian.Unity
             Event e = Event.current;
             if (e.type != EventType.MouseDown || e.button != 0) return;
             if (_hud != null && _hud.IsOverUi(e.mousePosition)) return;
+            if (ConstructionController.Blocks(e.mousePosition)) return; // C2：建造模式里左键用于放置
             SelectAtScreen(new Vector2(e.mousePosition.x, Screen.height - e.mousePosition.y));
         }
 

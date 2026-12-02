@@ -31,6 +31,7 @@ namespace Weitian.Unity
             root.AddComponent<ResidentRenderer>();
             root.AddComponent<PlayerHud>();          // U3 玩家界面（SelectionController.Awake 要找到它，所以先加）
             root.AddComponent<SelectionController>();
+            root.AddComponent<ConstructionController>(); // C2：建造（放置预览、修路、工地显示）
             root.AddComponent<DebugHud>();           // F3 调试层
             if (RuntimeSelfTest.Requested()) root.AddComponent<RuntimeSelfTest>();
             if (GuiTestBridge.RequestedDir() != null) root.AddComponent<GuiTestBridge>(); // U4 真实点击测试：只报告状态与按钮位置

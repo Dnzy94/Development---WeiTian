@@ -125,6 +125,7 @@
 ## 7. 劳动力（Workforce）
 
 - **岗位**：1 Farming、2 Forestry、3 Mining、4 Crafting、5 Textile、6 Cooking（`Job`）。
+- **施工岗位**（C2 起，ADR-0048）：`Job.Construction` = 7，在 6 个技能岗位之外（`Job.Count` 仍为 6，没有施工技能）。默认目标 4、优先级 3（`content/construction.json`）；有效目标 = min(目标, 工地需求)，没有工地时为 0。
 - **目标人数**：0–64（`WorkforceParams.MaxQuota` = 64）。Core 数值优先级 1–100，数值小的先补缺。默认优先级（C1 起，ADR-0047）：农业 1、林业 2、炊事 3、采矿 4、手工 5、纺织 6。
 - **界面四档优先级**：Critical / High / Normal / Low，映射为 10 / 20 / 30 / 40 + 岗位默认优先级（`ManagementController.TierValue`）。
 - **分配规则**：
@@ -217,9 +218,11 @@
 | 38 | AcceptNormCommand | 49 | TradeDecisionCommand |
 | 39 | ReviseNormCommand | 50 | SetPolicyCommand（迁出政策） |
 | 52 | SetWorksitePausedCommand | 51 | PlantTrialCommand |
+| 60 | PlaceBuildingCommand（C2） | 61 | PlaceRoadCommand（C2） |
+| 62 | SetSitePausedCommand（C2） | 63 | CancelSiteCommand（C2） |
 | 9001 | ProbeAddCommand（诊断） | | |
 
-- 界面已开放的命令：31、32、33（只开放烧柴）、34（教育优先级同步）、52。其余命令 Core 已有，界面没有接入。
+- 界面已开放的命令：31、32、33（只开放烧柴）、34（教育优先级同步）、52；C2 起建造面板开放 60–63 与施工岗位的 31。其余命令 Core 已有，界面没有接入。
 - 参数校验在各系统的 `TryHandle` / 模型方法里；非法命令计入各系统的 `Rejected` 计数。回放由 `ReplayRunner` 按命令日志重放。
 
 ## 14. Unity
@@ -275,6 +278,9 @@
 | 0038–0042 | U0 Runtime、U1 世界、U2 居民、U3 HUD、U4 管理 | Unity |
 | 0043 | U5.1 燃料订单、冬前提示、等木材警告、死因文字 | U5.1 |
 | 0044 | 玩家可观察事实与表现层的 Oracle 读取（Accepted 2026-11-28） | U6 / Player 层 |
+| 0045–0046 | C0：聚落所有的农田与全聚落农业劳动、确定性的合法开局选址 | 农业 / 空间 |
+| 0047 | C1：开局经济校准 | 校准 |
+| 0048 | C2：建造系统（建造格、合法性、道路与桥、施工状态机、施工岗位） | 建造 |
 
 - U5 本身没有单独的 ADR，记录在 `docs/U5_PROGRESS.md`。
 

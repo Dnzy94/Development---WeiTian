@@ -114,6 +114,10 @@ namespace Colony.Runtime
             List<int> fieldCells = new List<int>();
             if (agri != null) for (int f = 0; f < agri.FieldCount; f++) fieldCells.Add(agri.FieldCell(f));
             int gridWidth = spatial.Width;
+            // C2：施工者去最早一个今天有人干活的工地（没有就留在家）
+            int buildCell = -1;
+            Colony.Core.Construction.ConstructionPlayerView build = sim.Player.Get<Colony.Core.Construction.ConstructionPlayerView>();
+            if (build != null) for (int s = 1; s <= build.SiteCount && buildCell < 0; s++) if (build.SiteCrew(s) > 0) buildCell = build.SiteCell(s);
 
             _list.Clear();
             _byId.Clear();
@@ -144,6 +148,7 @@ namespace Colony.Runtime
 
                 r.DestinationCell = r.HomeCell;
                 if (teach != 0) { r.Status = ResidentStatus.Teacher; r.LessonSkill = teach; r.DestinationCell = spatial.WorkplaceCell(teach); }
+                else if (r.Job == Job.Construction) { r.Status = buildCell >= 0 ? ResidentStatus.Working : ResidentStatus.Idle; r.DestinationCell = buildCell >= 0 ? buildCell : r.HomeCell; } // C2：施工岗位没有技能
                 else if (Job.IsValid(r.Job) && practiced) { r.Status = ResidentStatus.Working; r.DestinationCell = WorkDestination(id, r, fieldCells, gridWidth); }
                 else if (mentor != 0) { r.Status = ResidentStatus.Apprentice; r.MentorId = mentor; r.LessonSkill = edu.ApprenticeSkill(id); r.DestinationCell = Job.IsValid(pop.JobOf(mentor)) ? spatial.WorkplaceCell(pop.JobOf(mentor)) : r.HomeCell; }
                 else if (attend != 0) { r.Status = ResidentStatus.Student; r.LessonSkill = attend; r.DestinationCell = spatial.WorkplaceCell(attend); }

@@ -17,6 +17,9 @@ namespace Colony.Core.Kernel
         private readonly SimConfig _config;
         private readonly ulong _seed;
         private readonly ISystem[] _systems;
+
+        /// <summary>系统集合（固定顺序，只读）。供测试与开发工具读取系统模型；游戏界面只用 Player 视图。</summary>
+        public IReadOnlyList<ISystem> Systems { get { return _systems; } }
         private readonly CommandRegistry _registry;
         private readonly SimContext _context;
         private readonly List<ICommand> _pending = new List<ICommand>();
