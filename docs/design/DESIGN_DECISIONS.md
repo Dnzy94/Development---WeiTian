@@ -271,3 +271,20 @@ Disaster Signs → Observation → Prediction → Warning → Preparation → Di
 - 出生规则是"同一家户里任意 2 名育龄、健康的成年人"，不是夫妻；出生事件只在事件日志里记下这两名参与者。
 - 家户数量开局固定（`PopulationModel` 没有新建家户的接口），而且 13 个系统按家户数分配数组。
 - 按 PM 要求：**不编造关系、不为测试创建居民**。最小后续方案见 ADR-0049 第 6 节。
+
+---
+
+## DD-010：居民亲属模型（Resident Kinship Model）
+
+- 日期：2026-12-02
+- 状态：`PM_APPROVED`（PM TASK — K1 Kinship Data Model）
+- Implementation status：K1 → `IMPLEMENTED`（ADR-0050）；K2–K6 → `PLANNED`
+- 依据：`docs/design/C2_2B_HOUSEHOLD_KINSHIP_REVIEW.md`
+
+### 设计内容
+A. **生物学性别**（Female / Male）：只服务于生育模拟，不是外观、服装或社会身份。由（种子，居民 ID）键控确定，使用新的随机域，不消耗、不改变任何现有随机流。
+B. **亲属关系**与家户成员分开。类型：`BiologicalParent`（有方向：父 / 母 → 子女）、`Partner`（两人之间一条，同一时刻每人最多一个有效伴侣）、`Guardian`（监护，有方向，与生父母严格区分，不覆盖）。以后可扩展 `AdoptiveParent`；已结束的伴侣关系保留为历史（结束日 + 原因）。子女、兄弟姐妹从父母关系反向推导，不重复存储。
+C. **同住不代表血缘**：现有"同家户成员互为亲属"不再作为亲属来源；同住关系从家户成员派生。
+D. **家户 ID**：K1 不改家户容量与各系统数组（动态家户在 K4）；亲属数据只引用居民 ID，不引用家户 ID，为分户做好准备。
+E. **出生**：K1 不改出生规则（仍是 C2.1 行为）；K3 才改为有效伴侣生育。
+F. **死亡**：K1 不改死亡机制；居民死亡不删除、不结束任何关系（历史保留）；伴侣关系的结束状态可以记录（API 已有），自动结束 / 再婚在 K3 / K6。

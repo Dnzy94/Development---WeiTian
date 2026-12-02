@@ -16,6 +16,7 @@ namespace Colony.Core.Population
         private readonly PopulationParams _params;
         private readonly int _reserve;
         private PopulationModel _model;
+        private KinshipModel _kinship;
         private SimContext _context;
 
         public PopulationSystem(PopulationParams parameters)
@@ -37,6 +38,9 @@ namespace Colony.Core.Population
 
         public PopulationModel Model { get { return _model; } }
 
+        /// <summary>K1（DD-010）：居民性别与亲属关系（与家户成员分开；只用居民 ID）。</summary>
+        public KinshipModel Kinship { get { return _kinship; } }
+
         public PopulationParams Parameters { get { return _params; } }
 
         /// <summary>已经推进过的游戏日数（tick 0 尚未处理任何一天时为 0）。</summary>
@@ -53,6 +57,7 @@ namespace Colony.Core.Population
         {
             _context = context;
             _model = new PopulationModel(context.Seed, _params, _reserve);
+            _kinship = new KinshipModel(context.Seed, _model.PersonCount); // 全部人员位（含预留位）的性别由（种子，ID）确定
             context.Player.Register(new PopulationPlayerView(this));
             context.Oracle.Register(new PopulationOracleView(this));
         }
@@ -75,6 +80,7 @@ namespace Colony.Core.Population
             if (s.IsReading && fingerprint != _params.Fingerprint())
                 throw new InvalidDataException("人口参数与存档不一致：存档来自另一套人口参数");
             _model.Serialize(s);
+            _kinship.Serialize(s); // K1：性别与亲属关系（K1 之前的存档在这里被明确拒绝）
         }
     }
 
@@ -132,5 +138,16 @@ namespace Colony.Core.Population
         public int HouseholdMemberCount(int householdId) { return _system.Model.HouseholdMemberCount(householdId); }
         public int HouseholdMemberAt(int householdId, int index) { return _system.Model.HouseholdMemberAt(householdId, index); }
         public ulong Digest() { return _system.Model.Digest(); }
+
+        // ---------- K1 亲属（DD-010）：与家户无关的查询 ----------
+        public int SexOf(int personId) { return _system.Kinship.SexOf(personId); }
+        public int[] BiologicalParents(int personId) { return _system.Kinship.BiologicalParents(personId); }
+        public int[] BiologicalChildren(int personId) { return _system.Kinship.BiologicalChildren(personId); }
+        public int ActivePartner(int personId) { return _system.Kinship.ActivePartner(personId); }
+        public int[] Guardians(int personId) { return _system.Kinship.Guardians(personId); }
+        public int KinshipRelationCount { get { return _system.Kinship.Count; } }
+        public ulong KinshipDigest() { return _system.Kinship.Digest(); }
+        /// <summary>同住的人（从家户成员派生：同一家户、在世、不含自己）。同住不代表亲属。</summary>
+        public int[] Housemates(int personId) { return _system.Model.Housemates(personId); }
     }
 }

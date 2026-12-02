@@ -189,6 +189,22 @@ namespace Colony.Core.Population
             return _members[_memberStart[householdId - 1] + index];
         }
 
+        /// <summary>
+        /// K1（DD-010）：同住的人 = 同一家户的在世成员（不含自己，ID 升序）。这是从家户成员派生的同住关系，不代表亲属。
+        /// </summary>
+        public int[] Housemates(int personId)
+        {
+            int h = HouseholdOf(personId);
+            if (h == 0) return new int[0];
+            int members = HouseholdMemberCount(h);
+            int n = 0;
+            for (int i = 0; i < members; i++) { int id = HouseholdMemberAt(h, i); if (id != personId && IsAlive(id)) n++; }
+            int[] result = new int[n];
+            n = 0;
+            for (int i = 0; i < members; i++) { int id = HouseholdMemberAt(h, i); if (id != personId && IsAlive(id)) result[n++] = id; }
+            return result;
+        }
+
         /// <summary>推进一个游戏日：在世者的年龄加一天；健康与体力限制在 0 到 MaxVital 之内。</summary>
         public void StepDay()
         {

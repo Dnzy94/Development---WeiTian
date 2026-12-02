@@ -247,7 +247,7 @@ namespace Colony.Tests
                         Assert.Equal(0, memory.LossAt(person, k));
                         int teller = log.ParticipantAt(ev, 0);
                         bool related = false;
-                        int n = rig.Records.Relations.Related(teller, RelationKind.Kin, buffer);
+                        int n = rig.Records.Relations.Related(teller, RelationKind.Housemate, buffer);
                         for (int i = 0; i < n && i < buffer.Length; i++) if (buffer[i] == person) related = true;
                         n = rig.Records.Relations.Related(teller, RelationKind.Friend, buffer);
                         for (int i = 0; i < n && i < buffer.Length; i++) if (buffer[i] == person) related = true;

@@ -202,7 +202,8 @@ namespace Colony.Core.Records
 
         private void SpreadNews(int person, int eventId, int type, int location)
         {
-            int total = _relations.Related(person, RelationKind.Kin, _scratch);
+            // 消息先传给开局同住者（Housemate，原名 Kin；不是亲属，见 DD-010 / ADR-0050），再传给朋友
+            int total = _relations.Related(person, RelationKind.Housemate, _scratch);
             int n = total < _scratch.Length ? total : _scratch.Length;
             for (int i = 0; i < n; i++) Hear(_scratch[i], eventId, type, location);
             total = _relations.Related(person, RelationKind.Friend, _scratch);

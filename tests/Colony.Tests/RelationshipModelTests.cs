@@ -86,16 +86,16 @@ namespace Colony.Tests
                 {
                     for (int j = i + 1; j < n; j++)
                     {
-                        int s = m.Strength(pop.HouseholdMemberAt(h, i), pop.HouseholdMemberAt(h, j), RelationKind.Kin);
+                        int s = m.Strength(pop.HouseholdMemberAt(h, i), pop.HouseholdMemberAt(h, j), RelationKind.Housemate);
                         Assert.True(s >= p.KinMin && s <= p.KinMax, "亲属强度超出范围: " + s);
-                        Assert.Equal(s, m.Strength(pop.HouseholdMemberAt(h, j), pop.HouseholdMemberAt(h, i), RelationKind.Kin));
+                        Assert.Equal(s, m.Strength(pop.HouseholdMemberAt(h, j), pop.HouseholdMemberAt(h, i), RelationKind.Housemate));
                     }
                 }
             }
             int kin = 0;
             for (int i = 0; i < m.Count; i++)
             {
-                if (m.KindAt(i) != RelationKind.Kin) continue;
+                if (m.KindAt(i) != RelationKind.Housemate) continue;
                 kin++;
                 Assert.Equal(pop.HouseholdOf(m.FromAt(i)), pop.HouseholdOf(m.ToAt(i)));
             }
@@ -264,7 +264,7 @@ namespace Colony.Tests
             RelationshipModel m = Make(13UL, out pop);
             int person = pop.HouseholdMemberAt(1, 0);
             int[] buffer = new int[64];
-            int total = m.Related(person, RelationKind.Kin, buffer);
+            int total = m.Related(person, RelationKind.Housemate, buffer);
             Assert.Equal(pop.HouseholdMemberCount(1) - 1, total);
             for (int i = 0; i < total; i++)
             {
@@ -281,7 +281,7 @@ namespace Colony.Tests
             RelationshipModel m = Make(13UL, out pop);
             m.Apply(1, 5, RelationKind.Grievance, 500);
             m.Apply(7, 3, RelationKind.Friend, 250);
-            m.Apply(2, 9, RelationKind.Kin, 0);
+            m.Apply(2, 9, RelationKind.Housemate, 0);
             byte[] bytes = Save(m);
             PopulationModel pop2;
             RelationshipModel restored = Make(13UL, out pop2);
@@ -310,16 +310,16 @@ namespace Colony.Tests
             ulong before = m.Digest();
             int[][][] tampered = new int[][][]
             {
-                new int[][] { new int[] { 1, 2, RelationKind.Kin, 500 }, new int[] { 1, 2, RelationKind.Kin, 500 } },
-                new int[][] { new int[] { 3, 4, RelationKind.Kin, 500 }, new int[] { 1, 2, RelationKind.Kin, 500 } },
-                new int[][] { new int[] { 1, 2, RelationKind.Friend, 500 }, new int[] { 1, 2, RelationKind.Kin, 500 } },
-                new int[][] { new int[] { 5, 2, RelationKind.Kin, 500 } },
-                new int[][] { new int[] { 1, n + 1, RelationKind.Kin, 500 } },
-                new int[][] { new int[] { 0, 2, RelationKind.Kin, 500 } },
+                new int[][] { new int[] { 1, 2, RelationKind.Housemate, 500 }, new int[] { 1, 2, RelationKind.Housemate, 500 } },
+                new int[][] { new int[] { 3, 4, RelationKind.Housemate, 500 }, new int[] { 1, 2, RelationKind.Housemate, 500 } },
+                new int[][] { new int[] { 1, 2, RelationKind.Friend, 500 }, new int[] { 1, 2, RelationKind.Housemate, 500 } },
+                new int[][] { new int[] { 5, 2, RelationKind.Housemate, 500 } },
+                new int[][] { new int[] { 1, n + 1, RelationKind.Housemate, 500 } },
+                new int[][] { new int[] { 0, 2, RelationKind.Housemate, 500 } },
                 new int[][] { new int[] { 2, 2, RelationKind.Grievance, 500 } },
                 new int[][] { new int[] { 1, 2, 9, 500 } },
-                new int[][] { new int[] { 1, 2, RelationKind.Kin, 0 } },
-                new int[][] { new int[] { 1, 2, RelationKind.Kin, 1001 } }
+                new int[][] { new int[] { 1, 2, RelationKind.Housemate, 0 } },
+                new int[][] { new int[] { 1, 2, RelationKind.Housemate, 1001 } }
             };
             for (int i = 0; i < tampered.Length; i++)
             {
@@ -329,7 +329,7 @@ namespace Colony.Tests
             }
             Assert.Throws<InvalidDataException>(() => Load(m, Raw(n + 1, new int[0][])));
             Assert.Equal(before, m.Digest());
-            byte[] whole = Raw(n, new int[][] { new int[] { 1, 2, RelationKind.Kin, 500 } });
+            byte[] whole = Raw(n, new int[][] { new int[] { 1, 2, RelationKind.Housemate, 500 } });
             byte[] truncated = new byte[whole.Length - 2];
             System.Array.Copy(whole, truncated, truncated.Length);
             Assert.Throws<EndOfStreamException>(() => Load(m, truncated));

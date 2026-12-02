@@ -503,12 +503,12 @@ namespace Colony.Tests
             int kinFound = 0;
             for (int i = 0; i < oracle.RelationshipCount; i++)
             {
-                if (oracle.RelationKindAt(i) != RelationKind.Kin || oracle.RelationFrom(i) != person) continue;
+                if (oracle.RelationKindAt(i) != RelationKind.Housemate || oracle.RelationFrom(i) != person) continue;
                 kinFound++;
                 Assert.Equal(household, pop.HouseholdOf(oracle.RelationTo(i)));
                 Assert.True(oracle.RelationStrengthAt(i) >= 1 && oracle.RelationStrengthAt(i) <= 1000);
-                Assert.Equal(oracle.RelationStrengthAt(i), oracle.RelationStrength(person, oracle.RelationTo(i), RelationKind.Kin));
-                Assert.Equal(oracle.RelationStrengthAt(i), oracle.RelationStrength(oracle.RelationTo(i), person, RelationKind.Kin));
+                Assert.Equal(oracle.RelationStrengthAt(i), oracle.RelationStrength(person, oracle.RelationTo(i), RelationKind.Housemate));
+                Assert.Equal(oracle.RelationStrengthAt(i), oracle.RelationStrength(oracle.RelationTo(i), person, RelationKind.Housemate));
             }
             Assert.Equal(housemates, kinFound);
         }

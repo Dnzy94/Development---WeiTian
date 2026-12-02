@@ -25,6 +25,8 @@ namespace Colony.Core.Kernel
         public const uint Dual = 18;
         /// <summary>S11.7 创新（进度攒满时的一次判定）。</summary>
         public const uint Innovation = 19;
+        /// <summary>K1 亲属：生物学性别（按居民 ID，DD-010）。</summary>
+        public const uint Kinship = 20;
     }
 
     /// <summary>

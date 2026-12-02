@@ -219,7 +219,7 @@ namespace Colony.Tests
                     }
                 }
             }
-            Assert.Equal(3, checkedFiles);
+            Assert.Equal(4, checkedFiles); // K1 起多了 KinshipModel.cs（同样不得读取视图或环境）
         }
 
         [Fact]

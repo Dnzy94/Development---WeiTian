@@ -5,15 +5,21 @@ using Colony.Core.Population;
 
 namespace Colony.Core.Records
 {
-    /// <summary>关系类型。亲属、邻居、朋友是对称关系；积怨有方向（持有者 → 对象）。</summary>
+    /// <summary>
+    /// 社会关系类型（不是亲属）。同住者、邻居、朋友是对称关系；积怨有方向（持有者 → 对象）。
+    /// K1（DD-010）：编号 1 原名 Kin（"亲属"），它的真实语义一直是"开局时同一家户的人"（按家户两两生成，没有方向，
+    /// 新生儿、落户者都没有）。它不是血缘或伴侣，已改名 Housemate；真正的亲属关系在 Population.KinshipModel。
+    /// 编号与生成方式不变（消息传播仍按它，保证模拟结果不变）；当前同住关系请从家户成员派生（PopulationModel.Housemates）。
+    /// </summary>
     public static class RelationKind
     {
-        public const int Kin = 1;
+        /// <summary>开局同住者（社会纽带，不代表亲属）。原名 Kin。</summary>
+        public const int Housemate = 1;
         public const int Neighbor = 2;
         public const int Friend = 3;
         public const int Grievance = 4;
 
-        public static bool IsValid(int kind) { return kind >= Kin && kind <= Grievance; }
+        public static bool IsValid(int kind) { return kind >= Housemate && kind <= Grievance; }
         public static bool IsSymmetric(int kind) { return kind != Grievance; }
     }
 
@@ -21,7 +27,7 @@ namespace Colony.Core.Records
     /// 人与人之间的关系：一张按 (from, to, kind) 严格升序排列的平面边表。
     /// - 全部用稳定的人 ID，没有对象引用；对称关系固定 from &lt; to；积怨 from 是持有者、to 是对象。
     /// - 每个 (from, to, kind) 至多一条边，强度 1 到 1000；强度 0 表示删除。
-    /// - 初始关系由 (种子, 人口) 确定性生成：同家户成员是亲属；相邻家户各取最小 ID 的在世成员互为邻居；每个人以一定概率与别的家户的一个人成为朋友。
+    /// - 初始关系由 (种子, 人口) 确定性生成：开局同家户成员互为开局同住者（Housemate，不是亲属）；相邻家户各取最小 ID 的在世成员互为邻居；每个人以一定概率与别的家户的一个人成为朋友。
     ///   「邻居」目前没有空间含义（没有位置系统），按家户 ID 相邻近似。
     /// - 之后只能通过显式的 Apply 改变（系统层的命令）。排序在存档往返后保持不变。
     /// </summary>
@@ -70,7 +76,7 @@ namespace Colony.Core.Records
                         int a = population.HouseholdMemberAt(h, i);
                         int b = population.HouseholdMemberAt(h, j);
                         int strength = parameters.KinMin + Rng.Roll(seed, RngDomain.Relation, StreamKin, (long)a * 1024 + b, parameters.KinMax - parameters.KinMin + 1);
-                        Apply(a, b, RelationKind.Kin, strength);
+                        Apply(a, b, RelationKind.Housemate, strength);
                     }
                 }
             }
