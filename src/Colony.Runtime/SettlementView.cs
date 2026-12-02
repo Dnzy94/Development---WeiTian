@@ -746,6 +746,18 @@ namespace Colony.Runtime
         public string DescribeResident(ResidentViewModel r, WorldView world)
         {
             string text = _residents.Describe(r, world);
+            // K3（DD-013）：家庭关系（伴侣、生父母、子女数），来自 Core 的玩家视图
+            Colony.Core.Population.KinshipPlayerView kin = _session.Simulation.Player.Get<Colony.Core.Population.KinshipPlayerView>();
+            if (kin != null)
+            {
+                int partner = kin.ActivePartner(r.ResidentId);
+                int[] parents = kin.BiologicalParents(r.ResidentId);
+                List<string> names = new List<string>();
+                foreach (int p in parents) names.Add(DisplayNames.Label(_session.Seed, p));
+                text += "\nFamily: partner " + (partner == 0 ? "none" : DisplayNames.Label(_session.Seed, partner))
+                    + " · parents " + (names.Count == 0 ? "unknown" : string.Join(", ", names.ToArray()))
+                    + " · children " + kin.ChildrenCount(r.ResidentId);
+            }
             if (!Job.IsValid(r.Job)) return text;
             WorkplaceRow w = Workplace(r.Job);
             if (w != null) text += "\nWorksite: " + w.Label + " — " + w.Status;

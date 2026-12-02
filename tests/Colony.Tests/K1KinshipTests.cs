@@ -36,7 +36,7 @@ namespace Colony.Tests
             PopulationModel pop = Pop(s).Model;
             KinshipModel k = Kin(s);
             mother = father = child = 0;
-            for (int id = pop.BornCount + 1; id <= pop.PersonCount; id++)
+            for (int id = pop.PersonCount; id > pop.BornCount; id--) // K3：从最后的预留位取，避免与真正出生的孩子撞位
             {
                 if (k.SexOf(id) == BiologicalSex.Female && mother == 0) mother = id;
                 else if (k.SexOf(id) == BiologicalSex.Male && father == 0) father = id;
@@ -208,9 +208,11 @@ namespace Colony.Tests
             int dead = 0;
             for (int id = 1; id <= born; id++) if (!pop.IsAlive(id)) dead++;
             Assert.True(dead > 0, "5 年里应该有人死亡");
-            Assert.Equal(baseline + born - 1, k.Count);
+            int guardians = 0;
+            for (int r = 1; r <= k.Count; r++) if (k.TypeOf(r) == KinshipType.Guardian) guardians++;
+            Assert.Equal(born - 1, guardians);                             // K3 起出生会新增生父母关系，所以只数监护关系
             for (int id = 1; id < born; id++) Assert.Equal(new[] { id }, k.Guardians(id + 1)); // 死者的关系仍在、仍有效
-            Assert.Equal(before, k.Digest());                              // 死亡没有改写任何关系
+            for (int r = 1; r <= baseline; r++) if (k.TypeOf(r) == KinshipType.BiologicalParent) Assert.True(k.IsActive(r)); // 生父母关系不因死亡结束
         }
 
         // 9 家户不产生亲属
@@ -241,7 +243,17 @@ namespace Colony.Tests
                     Assert.Empty(k.Guardians(id));
                 }
                 int count = k.Count;
-                if (seed == 1) { s.StepDays(720); Assert.Equal(count, k.Count); } // 出生、收养、落户都不会写入亲属关系（K3 才写出生父母）
+                if (seed == 1)
+                {
+                    // K3：出生只新增生父母关系（每个新生儿 2 条）；收养、落户不写亲属关系
+                    int births = s.Simulation.Oracle.Get<Colony.Core.Lifecycle.LifecycleOracleView>().BirthsTotal;
+                    s.StepDays(720);
+                    births = s.Simulation.Oracle.Get<Colony.Core.Lifecycle.LifecycleOracleView>().BirthsTotal - births;
+                    int partnersEnded = 0;
+                    for (int r = 1; r <= k.Count; r++) if (k.TypeOf(r) == KinshipType.Guardian) partnersEnded++;
+                    Assert.Equal(count + 2 * births, k.Count);
+                    Assert.Equal(0, partnersEnded);
+                }
             }
             Assert.True(unrelatedPairs > 0, "应有同住但没有亲属关系的人");
         }
@@ -365,11 +377,9 @@ namespace Colony.Tests
         {
             // 写入亲属关系不改变出生、死亡、住宅（K1 没有任何系统读取亲属关系）
             GameSession a = NewSession(4), b = NewSession(4);
-            int m, f, c;
-            PickTrio(b, out m, out f, out c);
-            Assert.Equal(KinshipResult.Ok, Kin(b).AddPartner(m, f, 0));
-            Assert.Equal(KinshipResult.Ok, Kin(b).AddBiologicalParent(m, c, 0));
+            // K3 起伴侣关系决定生育，所以这里只写不参与模拟的监护关系
             Assert.Equal(KinshipResult.Ok, Kin(b).AddGuardian(1, 2, 0));
+            Assert.Equal(KinshipResult.Ok, Kin(b).AddGuardian(3, 4, 0));
             a.StepDays(3 * 360); b.StepDays(3 * 360);
             Assert.Equal(Pop(a).Model.Digest(), Pop(b).Model.Digest());
             HousingPlayerView ha = a.Simulation.Player.Get<HousingPlayerView>(), hb = b.Simulation.Player.Get<HousingPlayerView>();

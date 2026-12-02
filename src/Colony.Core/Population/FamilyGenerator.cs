@@ -29,6 +29,11 @@ namespace Colony.Core.Population
         public int PartnerMaxAgeGap = 10;
         /// <summary>符合条件的两人结成伴侣的比例（千分比，键控随机，按两人 ID）。</summary>
         public int PartnerSharePermille = 1000;
+        /// <summary>
+        /// K3（DD-013）：一对能生育的伴侣每天生育的概率（万分比）。取代冻结的 lifecycle.json birth.chance_per_10k（那是"每户"的概率）；
+        /// 困境削减等其余出生参数仍来自 lifecycle.json。
+        /// </summary>
+        public int CoupleBirthChance10k = 8;
 
         public void Validate()
         {
@@ -43,6 +48,7 @@ namespace Colony.Core.Population
             Range(PartnerMinAgeYears, AdultMinYears, 100, "partner.min_age_years");
             Range(PartnerMaxAgeGap, 0, 100, "partner.max_age_gap");
             Range(PartnerSharePermille, 0, 1000, "partner.share_permille");
+            Range(CoupleBirthChance10k, 0, 10000, "reproduction.couple_chance_per_10k");
             if (PartnerMaxAgeGap >= ParentMinAgeAtBirth) throw new ArgumentException("family：伴侣年龄差上限必须小于父母最低生育年龄（否则伴侣可能同时符合父母子女的年龄）");
         }
 
@@ -50,7 +56,7 @@ namespace Colony.Core.Population
         {
             HashSerializer h = new HashSerializer();
             int[] v = { AdultMinYears, HouseholdCapacity, ParentMinAgeAtBirth, MotherMaxAgeGap, FatherMaxAgeGap, SingleParentAllowed,
-                AdultChildMaxYears, MaxChildrenPerParent, PartnerMinAgeYears, PartnerMaxAgeGap, PartnerSharePermille };
+                AdultChildMaxYears, MaxChildrenPerParent, PartnerMinAgeYears, PartnerMaxAgeGap, PartnerSharePermille, CoupleBirthChance10k };
             for (int i = 0; i < v.Length; i++) { int x = v[i]; h.Serialize(ref x); }
             return h.Hash;
         }

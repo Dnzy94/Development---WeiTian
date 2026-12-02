@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Colony.Core.Agriculture;
 using Colony.Core.Health;
@@ -36,6 +37,8 @@ namespace Colony.Core.Lifecycle
         private readonly WaterModel _water;
         private readonly int _persons;
         private readonly int _households;
+        private readonly KinshipModel _kin;
+        private int _coupleChance10k;
         private readonly int _cells;
         private readonly int _skills;
 
@@ -82,9 +85,13 @@ namespace Colony.Core.Lifecycle
         private readonly int[] _stTarget = new int[8];
         private int _stCount;
 
+        /// <param name="kinship">K3（DD-013）：亲属模型。只有其中的有效伴侣能生育；出生写入生父母；伴侣死亡 / 迁出时结束伴侣关系。</param>
         public LifecycleModel(ulong seed, LifecycleParams parameters, PopulationModel population, NeedsModel needs, HealthModel health,
-            RecordsModel records, SpatialModel spatial, AgricultureModel agriculture, WaterModel water)
+            RecordsModel records, SpatialModel spatial, AgricultureModel agriculture, WaterModel water, KinshipModel kinship)
         {
+            if (kinship == null) throw new ArgumentNullException("kinship");
+            if (kinship.People != population.PersonCount) throw new ArgumentException("亲属模型的人员位数与人口不一致");
+            _kin = kinship;
             if (parameters == null) throw new ArgumentNullException("parameters");
             if (population == null) throw new ArgumentNullException("population");
             if (needs == null) throw new ArgumentNullException("needs");
@@ -97,6 +104,7 @@ namespace Colony.Core.Lifecycle
             if (population.ReservedSlots != parameters.ReserveSlots) throw new ArgumentException("人口的预留位数必须等于 lifecycle.reserve.slots");
             _seed = seed;
             _p = parameters;
+            _coupleChance10k = parameters.BirthChance10k;
             _pop = population;
             _needs = needs;
             _health = health;
@@ -347,6 +355,7 @@ namespace Colony.Core.Lifecycle
         internal bool ExternalExit(int id, int day)
         {
             if (id < 1 || id > _pop.BornCount || !_pop.IsAlive(id) || day < 1) return false;
+            if (_kin.ActivePartner(id) != 0) _kin.EndPartner(id, day, KinshipEnd.Other); // K3：离开聚落，伴侣关系结束（历史保留）
             _pop.Kill(id);
             _cause[(id - 1) * CauseSlots] = Cause.Age;
             _causeMag[(id - 1) * CauseSlots] = 1;
@@ -645,6 +654,7 @@ namespace Colony.Core.Lifecycle
             int[] witnesses = new int[kinCount];
             for (int i = 0; i < kinCount; i++) witnesses[i] = kin[i];
 
+            if (_kin.ActivePartner(id) != 0) _kin.EndPartner(id, day, KinshipEnd.Death); // K3：伴侣死亡，有效关系结束（历史保留）
             _pop.Kill(id);
             _deathsTotal++;
             _bereaved[household - 1]++;
@@ -729,33 +739,79 @@ namespace Colony.Core.Lifecycle
 
         // ---------- 出生 ----------
 
+        // ---------- K3：伴侣生育（DD-013） ----------
+
+        private bool Fertile(int id)
+        {
+            if (!_pop.IsAlive(id)) return false;
+            int years = _pop.AgeDays(id) / 360;
+            if (years < _p.FertileMinYears || years > _p.FertileMaxYears) return false;
+            return _pop.Health(id) >= _p.BirthMinHealth && !_health.IsIncapacitated(id);
+        }
+
+        /// <summary>母亲最近一次生育（她最小的生子女出生）到 day 的天数；没有生子女为 int.MaxValue。从亲属关系与年龄推导，不存档。</summary>
+        private int DaysSinceLastBirth(int mother)
+        {
+            int youngest = int.MaxValue;
+            foreach (int c in _kin.BiologicalChildren(mother)) { int a = _pop.AgeDays(c); if (a < youngest) youngest = a; }
+            return youngest;
+        }
+
+        /// <summary>
+        /// 家户 h 里能生育的伴侣（按母亲 ID 升序）：母亲是本户在世女性，她的有效伴侣是本户在世男性（关系双向有效），
+        /// 两人都在育龄、健康达标、未失能；ignoreSpacing 为 false 时还要求母亲距上次生育满 spacing_days。
+        /// 家户人数不再限制出生（DD-013）。
+        /// </summary>
+        public List<int> EligibleMothers(int h, bool ignoreSpacing)
+        {
+            List<int> mothers = new List<int>();
+            int members = _pop.HouseholdMemberCount(h);
+            for (int i = 0; i < members; i++)
+            {
+                int mother = _pop.HouseholdMemberAt(h, i);
+                if (_kin.SexOf(mother) != BiologicalSex.Female || !Fertile(mother)) continue;
+                int father = _kin.ActivePartner(mother);
+                if (father == 0 || _kin.ActivePartner(father) != mother) continue;
+                if (_kin.SexOf(father) != BiologicalSex.Male || _pop.HouseholdOf(father) != h || !Fertile(father)) continue;
+                if (!ignoreSpacing && DaysSinceLastBirth(mother) < _p.BirthSpacingDays) continue;
+                mothers.Add(mother);
+            }
+            return mothers;
+        }
+
+        /// <summary>K3：设置每对伴侣每天的生育概率（万分比；装配期由家庭参数设置，未设置时用 lifecycle 的 birth.chance_per_10k）。</summary>
+        public void SetCoupleBirthChance(int chance10k)
+        {
+            if (chance10k < 0 || chance10k > 10000) throw new ArgumentOutOfRangeException("chance10k");
+            _coupleChance10k = chance10k;
+        }
+
+        public int CoupleBirthChance10k { get { return _coupleChance10k; } }
+
         private void Births(int day)
         {
-            int[] parents = new int[2];
             for (int h = 1; h <= _households; h++)
             {
                 if (_pop.BornCount >= _pop.PersonCount) return;
-                if (_lastBirthDay[h - 1] > 0 && day - _lastBirthDay[h - 1] < _p.BirthSpacingDays) continue;
-                int members = _pop.HouseholdMemberCount(h);
-                int alive = 0;
-                int fertile = 0;
-                for (int i = 0; i < members; i++)
-                {
-                    int id = _pop.HouseholdMemberAt(h, i);
-                    if (!_pop.IsAlive(id)) continue;
-                    alive++;
-                    int years = _pop.AgeDays(id) / 360;
-                    if (years < _p.FertileMinYears || years > _p.FertileMaxYears) continue;
-                    if (_pop.Health(id) < _p.BirthMinHealth || _health.IsIncapacitated(id)) continue;
-                    if (fertile < 2) parents[fertile] = id;
-                    fertile++;
-                }
-                if (fertile < 2 || alive >= _p.HouseholdMax) continue;
-                long chance = (long)_p.BirthChance10k * (1000 - (long)_p.BirthHardshipCut * _hardship[h - 1] / 1000) / 1000;
+                long chance = (long)_coupleChance10k * (1000 - (long)_p.BirthHardshipCut * _hardship[h - 1] / 1000) / 1000;
                 if (chance <= 0) continue;
-                if (Rng.Roll(_seed, RngDomain.Lifecycle, 1000000L + h, (long)day * 4 + 1, 10000) >= chance) continue;
+                foreach (int mother in EligibleMothers(h, false))
+                {
+                    if (_pop.BornCount >= _pop.PersonCount) return;
+                    // 每对伴侣每天一次（按母亲 ID 键控，与遍历顺序无关）
+                    if (Rng.Roll(_seed, RngDomain.Lifecycle, 3000000L + mother, (long)day * 4 + 1, 10000) >= chance) continue;
+                    int father = _kin.ActivePartner(mother);
+                    BirthTo(h, mother, father, day);
+                }
+            }
+        }
 
+        private void BirthTo(int h, int mother, int father, int day)
+        {
+                int[] parents = new int[] { Math.Min(mother, father), Math.Max(mother, father) };
                 int baby = _pop.Birth(h, _p.NewbornHealth, _p.NewbornStamina);
+                if (_kin.AddBiologicalParent(mother, baby, day) != KinshipResult.Ok || _kin.AddBiologicalParent(father, baby, day) != KinshipResult.Ok)
+                    throw new InvalidOperationException("新生儿的生父母关系写入失败");
                 _band[baby - 1] = AgeBand.Child;
                 _births[h - 1]++;
                 _birthsTotal++;
@@ -768,7 +824,6 @@ namespace Colony.Core.Lifecycle
                 Stage(ConsequenceKind.NewDependent, 1, baby);
                 Stage(ConsequenceKind.BirthDependency, Dependency(h), h);
                 Commit(eventId);
-            }
         }
 
         // ---------- 年龄段变化 ----------

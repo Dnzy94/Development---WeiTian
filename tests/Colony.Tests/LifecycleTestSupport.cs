@@ -22,6 +22,25 @@ namespace Colony.Tests
     /// <summary>S7（人口生命周期与后果沉淀）测试的数据来源：只读 tests/Fixtures/lifecycle_v0 及更早的冻结夹具。</summary>
     internal static class S7Fixture
     {
+        /// <summary>
+        /// K3（DD-013）：只有有效伴侣能生育。测试链与测试台不做开局家庭生成（保持冻结夹具的家户），
+        /// 而是在每个家户里把成年女性与成年男性按 ID 依次配对登记为伴侣（第 1 名女性配第 1 名男性……）：这是测试数据设定，不是游戏规则。
+        /// </summary>
+        public static void DeclareTestCouples(PopulationModel pop, KinshipModel kin)
+        {
+            for (int h = 1; h <= pop.HouseholdCount; h++)
+            {
+                List<int> women = new List<int>(), men = new List<int>();
+                for (int i = 0; i < pop.HouseholdMemberCount(h); i++)
+                {
+                    int id = pop.HouseholdMemberAt(h, i);
+                    if (pop.AgeDays(id) < 16 * 360 || kin.ActivePartner(id) != 0) continue;
+                    if (kin.SexOf(id) == BiologicalSex.Female) women.Add(id); else men.Add(id);
+                }
+                for (int i = 0; i < women.Count && i < men.Count; i++) kin.AddPartner(women[i], men[i], 0);
+            }
+        }
+
         public static string LifecyclePath { get { return RepoPaths.Combine("tests", "Fixtures", "lifecycle_v0", "lifecycle.json"); } }
 
         public static LifecycleParams Lifecycle() { return LifecycleParamFile.Read(LifecyclePath); }
@@ -82,7 +101,9 @@ namespace Colony.Tests
             EducationSystem.RegisterCommands(registry);
             RecordsSystem.RegisterCommands(registry);
             LifecycleSystem.RegisterCommands(registry);
-            return new Simulation(config, seed, systems, registry);
+            Simulation sim = new Simulation(config, seed, systems, registry);
+            S7Fixture.DeclareTestCouples(pop.Model, pop.Kinship); // K3：测试链没有开局家庭生成，声明测试用伴侣
+            return sim;
         }
 
         public static Simulation Build(ulong seed, int ticksPerDay)
@@ -260,6 +281,7 @@ namespace Colony.Tests
         public AgricultureModel Agri;
         public WaterModel Water;
         public LifecycleModel Life;
+        public KinshipModel Kin;
         public LifecycleParams Params;
         public ulong Seed;
         public int Day;
@@ -297,7 +319,11 @@ namespace Colony.Tests
             r.Agri = new AgricultureModel(AgriFixture.Agri(), cells);
             // ADR-0045：田归聚落，田被淹不再让"田主家户"受灾；受灾家户只来自住所被淹。测试台把家户 1 的住所放在积水格上
             if (wet >= 0 && r.Pop.HouseholdCount >= ExposedHousehold) MoveHome(r.Space, ExposedHousehold, wet);
-            r.Life = new LifecycleModel(seed, r.Params, r.Pop, r.Needs, r.Health, r.Records, r.Space, r.Agri, r.Water);
+            // K3（DD-013）：只有有效伴侣能生育。测试台不做开局家庭生成（保持冻结夹具的家户），
+            // 而是在每个家户里把第一名成年女性与第一名成年男性（按 ID）登记为伴侣：这是测试数据设定，不是游戏规则。
+            r.Kin = new KinshipModel(seed, r.Pop.PersonCount);
+            S7Fixture.DeclareTestCouples(r.Pop, r.Kin);
+            r.Life = new LifecycleModel(seed, r.Params, r.Pop, r.Needs, r.Health, r.Records, r.Space, r.Agri, r.Water, r.Kin);
             return r;
         }
 

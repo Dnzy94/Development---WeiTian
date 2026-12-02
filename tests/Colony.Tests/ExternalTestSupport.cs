@@ -170,6 +170,7 @@ namespace Colony.Tests
             ExternalSystem.RegisterCommands(registry);
             S9Chain chain = new S9Chain();
             chain.Sim = new Simulation(config, seed, systems, registry);
+            S7Fixture.DeclareTestCouples(pop.Model, pop.Kinship); // K3：测试链没有开局家庭生成，声明测试用伴侣
             chain.External = ext;
             chain.Storage = storage;
             chain.Talent = talentSystem;

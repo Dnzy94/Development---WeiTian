@@ -66,6 +66,9 @@ namespace Colony.Core.Population
             _family = family;
         }
 
+        /// <summary>家庭参数（没有配置时为 null）。K3：生命周期系统从这里读伴侣生育概率。</summary>
+        public FamilyParams Family { get { return _family; } }
+
         /// <summary>开局家庭生成的统计（没有配置时为 null；不存档）。</summary>
         public FamilyReport FamilyReport { get { return _familyReport; } }
 
@@ -88,6 +91,7 @@ namespace Colony.Core.Population
             _kinship = new KinshipModel(context.Seed, _model.PersonCount); // 全部人员位（含预留位）的性别由（种子，ID）确定
             if (_family != null) _familyReport = FamilyGenerator.Generate(context.Seed, _model, _kinship, _family); // K2：初始家庭
             context.Player.Register(new PopulationPlayerView(this));
+            context.Player.Register(new KinshipPlayerView(this)); // K3：家庭关系是玩家可见的事实
             context.Oracle.Register(new PopulationOracleView(this));
         }
 
@@ -111,6 +115,21 @@ namespace Colony.Core.Population
             _model.Serialize(s);
             _kinship.Serialize(s); // K1：性别与亲属关系（K1 之前的存档在这里被明确拒绝）
         }
+    }
+
+    /// <summary>K3（DD-013）：玩家可见的家庭关系（伴侣、生父母、子女数）。与家户无关。</summary>
+    public sealed class KinshipPlayerView
+    {
+        private readonly PopulationSystem _system;
+
+        internal KinshipPlayerView(PopulationSystem system)
+        {
+            _system = system;
+        }
+
+        public int ActivePartner(int personId) { return _system.Kinship.ActivePartner(personId); }
+        public int[] BiologicalParents(int personId) { return _system.Kinship.BiologicalParents(personId); }
+        public int ChildrenCount(int personId) { return _system.Kinship.BiologicalChildren(personId).Length; }
     }
 
     /// <summary>

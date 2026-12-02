@@ -158,20 +158,21 @@ namespace Colony.Core.Outcome
                     _lastBirthDay[h - 1] = globalDay;
                 }
                 int members = _pop.HouseholdMemberCount(h);
-                int alive = 0;
                 int fertile = 0;
                 for (int i = 0; i < members; i++)
                 {
                     int id = _pop.HouseholdMemberAt(h, i);
                     if (!_pop.IsAlive(id)) continue;
-                    alive++;
                     int years = _pop.AgeDays(id) / 360;
                     if (years < minYears || years > maxYears) continue;
                     if (_pop.Health(id) < _life.BirthMinHealth || _health.IsIncapacitated(id)) continue;
                     fertile++;
                 }
                 FertileAdultDays += fertile;
-                if (fertile >= 2) EligibleHouseholdDays++;
+                // K3（DD-013）：出生资格 = 同户一对有效伴侣（都在育龄、健康）；生育间隔按母亲；家户人数不再限制
+                int couples = _life.EligibleCouples(h, true);
+                int ready = _life.EligibleCouples(h, false);
+                if (couples > 0) EligibleHouseholdDays++;
                 if (bornHere)
                 {
                     BirthAttempts++;
@@ -180,10 +181,9 @@ namespace Colony.Core.Outcome
                     continue;
                 }
                 if (free <= 0) { BlockedReserve++; continue; }
-                if (_lastBirthDay[h - 1] > 0 && globalDay - _lastBirthDay[h - 1] < _life.BirthSpacingDays) { BlockedSpacing++; continue; }
-                if (fertile < 2) { BlockedInsufficientAdults++; continue; }
-                if (alive >= _life.BirthHouseholdMax) { BlockedHouseholdMax++; continue; }
-                long chance = (long)_life.BirthChance10k * (1000 - (long)_life.BirthHardshipCut * _life.Hardship(h) / 1000) / 1000;
+                if (couples == 0) { BlockedInsufficientAdults++; continue; }   // 没有能生育的伴侣
+                if (ready == 0) { BlockedSpacing++; continue; }                // 有伴侣，但母亲都在生育间隔内
+                long chance = (long)_life.CoupleBirthChance10k * (1000 - (long)_life.BirthHardshipCut * _life.Hardship(h) / 1000) / 1000;
                 if (chance <= 0) { BlockedZeroChance++; continue; }
                 BirthAttempts++;
             }

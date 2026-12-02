@@ -11,5 +11,8 @@
     "min_age_years": 18,
     "max_age_gap": 10,
     "share_permille": 1000
+  },
+  "reproduction": {
+    "couple_chance_per_10k": 11
   }
 }

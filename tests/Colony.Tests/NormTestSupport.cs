@@ -81,6 +81,7 @@ namespace Colony.Tests
             NormSystem.RegisterCommands(registry);
             S8Chain chain = new S8Chain();
             chain.Sim = new Simulation(config, seed, systems, registry);
+            S7Fixture.DeclareTestCouples(pop.Model, pop.Kinship); // K3：测试链没有开局家庭生成，声明测试用伴侣
             chain.Norms = normSystem;
             chain.Work = work;
             return chain;

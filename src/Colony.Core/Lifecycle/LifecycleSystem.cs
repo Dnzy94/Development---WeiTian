@@ -115,7 +115,8 @@ namespace Colony.Core.Lifecycle
             if (_population.Model.ReservedSlots != _params.ReserveSlots)
                 throw new InvalidOperationException("人口系统的预留出生位必须等于 lifecycle.reserve.slots");
             _model = new LifecycleModel(context.Seed, _params, _population.Model, _needs.Model, _health.Model, _records.Model,
-                _spatial.Model, _agriculture.Model, _water.Model);
+                _spatial.Model, _agriculture.Model, _water.Model, _population.Kinship);
+            if (_population.Family != null) _model.SetCoupleBirthChance(_population.Family.CoupleBirthChance10k); // K3：伴侣生育概率（family.json）
             context.Player.Register(new LifecyclePlayerView(this));
             context.Oracle.Register(new LifecycleOracleView(this));
         }
@@ -283,8 +284,13 @@ namespace Colony.Core.Lifecycle
         public int FertileMaxYears { get { return _system.Parameters.FertileMaxYears; } }
         public int BirthMinHealth { get { return _system.Parameters.BirthMinHealth; } }
         public int BirthSpacingDays { get { return _system.Parameters.BirthSpacingDays; } }
+        /// <summary>K3 起只用于孤儿收养与外来者落户的家户人数上限；不再限制出生（DD-013）。</summary>
         public int BirthHouseholdMax { get { return _system.Parameters.HouseholdMax; } }
+        /// <summary>K3：家户 h 里此刻能生育的伴侣对数（按母亲；ignoreSpacing 为 true 时不看生育间隔）。诊断用。</summary>
+        public int EligibleCouples(int h, bool ignoreSpacing) { return M.EligibleMothers(h, ignoreSpacing).Count; }
         public int BirthChance10k { get { return _system.Parameters.BirthChance10k; } }
+        /// <summary>K3：实际使用的每对伴侣每天生育概率（万分比）。</summary>
+        public int CoupleBirthChance10k { get { return M.CoupleBirthChance10k; } }
         public int BirthHardshipCut { get { return _system.Parameters.BirthHardshipCut; } }
 
         public int BandOfPerson(int id) { return M.BandOf(id); }

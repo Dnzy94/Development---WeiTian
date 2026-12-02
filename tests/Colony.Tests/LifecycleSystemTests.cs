@@ -177,7 +177,8 @@ namespace Colony.Tests
         [Fact]
         public void TwoYears_KeepEventsConsequencesAndPopulationConsistent()
         {
-            Simulation sim = Lively(13UL, 1);
+            // K3：只有有效伴侣能生育；种子 13 的测试链在严酷健康设定下没有能生育的伴侣，改用两年内有出生与死亡的种子 2
+            Simulation sim = Lively(2UL, 1);
             sim.Step(720);
             LifecycleOracleView o = S7Fixture.Oracle(sim);
             RecordsOracleView r = S7Fixture.Records(sim);
@@ -213,7 +214,7 @@ namespace Colony.Tests
                 Assert.True(e.Day >= lastDay, "事件时间不应倒退");
                 lastDay = e.Day;
                 Assert.True(e.Parent >= 0 && e.Parent < id, "父事件必须更早");
-                Assert.Equal(EventLog.KeyFor(13UL, id, e.Type), e.Key);
+                Assert.Equal(EventLog.KeyFor(2UL, id, e.Type), e.Key);
                 Assert.InRange(e.Severity, 0, 1000);
                 Assert.InRange(e.Channels, 0, 7);
                 Assert.True(consequenceCount[id] <= ConsequenceLog.MaxPerEvent, "同一事件的后果不超过 4 条: 事件 " + id);
@@ -372,14 +373,15 @@ namespace Colony.Tests
         [Fact]
         public void SaveLoadContinue_EqualsTheUninterruptedRun_AndRepeatedCyclesAreStable()
         {
-            Simulation uninterrupted = Lively(13UL, 4);
+            // K3：只有有效伴侣能生育；种子 13 的测试链在严酷健康设定下没有能生育的伴侣，改用两年内有出生与死亡的种子 2
+            Simulation uninterrupted = Lively(2UL, 4);
             uninterrupted.Step(2400);
-            Simulation current = Lively(13UL, 4);
+            Simulation current = Lively(2UL, 4);
             current.Step(400);
             for (int i = 0; i < 5; i++)
             {
                 byte[] bytes = SaveBytes.Save(current);
-                Simulation next = Lively(13UL, 4);
+                Simulation next = Lively(2UL, 4);
                 SaveBytes.Load(next, bytes);
                 Assert.Equal(current.StateHash(), next.StateHash());
                 Assert.Equal(bytes, SaveBytes.Save(next));

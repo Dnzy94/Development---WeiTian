@@ -288,7 +288,7 @@ namespace Colony.Tests
         }
 
         [Fact]
-        public void Birth_NeverExceedsTheReserve_TheHouseholdCap_OrTheSpacing()
+        public void Birth_NeverExceedsTheReserveOrTheSpacing_ButIgnoresTheHouseholdCap()
         {
             S7Rig full = S7Rig.Create(5UL, Certain, HealthFixture.NoRisk(), 0);
             full.Days(80);
@@ -297,12 +297,15 @@ namespace Colony.Tests
 
             S7Rig spaced = S7Rig.Create(5UL, delegate (LifecycleParams p) { Certain(p); p.BirthSpacingDays = 1000; }, HealthFixture.NoRisk(), 0);
             spaced.Days(60);
-            for (int h = 1; h <= spaced.Pop.HouseholdCount; h++) Assert.True(spaced.Life.BirthsOf(h) <= 1, "间隔未到不应再出生: 家户 " + h);
+            // K3：生育间隔按母亲计（一户可以有多对伴侣）：每个母亲在间隔内最多一个孩子
+            for (int mother = 1; mother <= spaced.Pop.PersonCount; mother++)
+                Assert.True(spaced.Kin.BiologicalChildren(mother).Length <= 1 || spaced.Kin.SexOf(mother) != BiologicalSex.Female, "间隔未到不应再出生: 母亲 " + mother);
             Assert.True(spaced.Life.BirthsTotal > 0);
 
+            // K3（DD-013）：家户人数上限不再阻止出生（住房压力由住宅容量 → 超员表达）
             S7Rig capped = S7Rig.Create(5UL, delegate (LifecycleParams p) { Certain(p); p.HouseholdMax = 2; }, HealthFixture.NoRisk(), 0);
             capped.Days(30);
-            Assert.Equal(0, capped.Life.BirthsTotal);
+            Assert.True(capped.Life.BirthsTotal > 0);
 
             S7Rig none = S7Rig.Create(5UL, delegate (LifecycleParams p) { Certain(p); p.BirthChance10k = 0; }, HealthFixture.NoRisk(), 0);
             none.Days(60);

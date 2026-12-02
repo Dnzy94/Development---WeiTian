@@ -16,6 +16,7 @@ namespace Colony.IO
             "family.parent.min_age_at_birth_years", "family.parent.mother_max_age_gap", "family.parent.father_max_age_gap", "family.parent.single_parent_allowed",
             "family.parent.adult_child_max_years", "family.parent.max_children",
             "family.partner.min_age_years", "family.partner.max_age_gap", "family.partner.share_permille",
+            "family.reproduction.couple_chance_per_10k",
         };
 
         public static string[] RegisteredPaths() { return (string[])Paths.Clone(); }
@@ -42,6 +43,7 @@ namespace Colony.IO
             p.PartnerMinAgeYears = ParamJson.GetInt(Prefix, root, "partner", "min_age_years");
             p.PartnerMaxAgeGap = ParamJson.GetInt(Prefix, root, "partner", "max_age_gap");
             p.PartnerSharePermille = ParamJson.GetInt(Prefix, root, "partner", "share_permille");
+            p.CoupleBirthChance10k = ParamJson.GetInt(Prefix, root, "reproduction", "couple_chance_per_10k");
             p.Validate();
             return p;
         }
