@@ -206,6 +206,21 @@ namespace Weitian.Unity
             for (int i = 1; i < smrs.Length; i++) Object.Destroy(smrs[i].gameObject);
         }
 
+        /// <summary>
+        /// 帽子 = 头部部件里的这些材质（Farmer：草帽 Beige 与帽带 Red；Worker：安全帽 Worker_Yellow；按编辑器量出的子网格高度确认，都在头顶 1.65–1.82 m）。身体上同名的材质是衣服，不受影响。
+        /// 只是显示：不改变居民的职业、技能与工作分配。
+        /// </summary>
+        private static readonly string[,] HatParts = { { "Farmer_Head", "Beige" }, { "Farmer_Head", "Red" }, { "Worker_Head", "Worker_Yellow" } };
+
+        private static bool IsHat(string part, Material mat)
+        {
+            if (mat == null) return false;
+            string n = mat.name.Replace(" (Instance)", "");
+            for (int i = 0; i < HatParts.GetLength(0); i++)
+                if (part == HatParts[i, 0] && (n == HatParts[i, 1] || n.StartsWith(HatParts[i, 1] + "."))) return true;
+            return false;
+        }
+
         private static Mesh BuildMerged(SkinnedMeshRenderer[] smrs, out Material[] mats, out Bounds bounds)
         {
             mats = null;
@@ -241,11 +256,13 @@ namespace Weitian.Unity
                 Material[] rm = r.sharedMaterials;
                 for (int sm = 0; sm < m.subMeshCount; sm++)
                 {
+                    Material mat = sm < rm.Length ? rm[sm] : rm[rm.Length - 1];
+                    if (IsHat(r.name, mat)) continue;   // 居民默认不戴帽子（草帽、安全帽）：合并时丢掉帽子的子网格
                     int[] t = m.GetTriangles(sm);
                     List<int> tl = new List<int>(t.Length);
                     foreach (int i in t) tl.Add(i + off);
                     subs.Add(tl);
-                    ml.Add(sm < rm.Length ? rm[sm] : rm[rm.Length - 1]);
+                    ml.Add(mat);
                 }
                 bounds.Encapsulate(r.localBounds);
             }
