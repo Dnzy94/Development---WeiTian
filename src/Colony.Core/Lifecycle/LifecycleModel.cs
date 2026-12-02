@@ -18,7 +18,7 @@ namespace Colony.Core.Lifecycle
     /// 事件本身是不可变的历史真相（EventLog）；这里的后果日志与各类持久状态只引用事件编号，不复制事件内容。
     /// 没有迁徙、没有新家户、没有集体规范、没有代际传递。
     /// </summary>
-    public sealed class LifecycleModel
+    public sealed class LifecycleModel : IHouseholdState
     {
         public const int CauseSlots = 4;
         public const int KnownInvestigated = 1;
@@ -36,7 +36,7 @@ namespace Colony.Core.Lifecycle
         private readonly AgricultureModel _agri;
         private readonly WaterModel _water;
         private readonly int _persons;
-        private readonly int _households;
+        private int _households; // K4：随 PopulationSystem.CreateHousehold 增长（OnHouseholdCreated）
         private readonly KinshipModel _kin;
         private int _coupleChance10k;
         private readonly int _cells;
@@ -321,7 +321,29 @@ namespace Colony.Core.Lifecycle
 
         private int Home(int household)
         {
-            return _spatial.HomeCell(household);
+            return _spatial.HomeCell(household); // K4：没有住宅的家户为 -1，洪水判断会跳过它
+        }
+
+        /// <summary>K4（DD-014）：新家户的困境、上次出生日、出生数、丧亲、最近事件、洪水次数都从 0 开始（不继承任何家户）。</summary>
+        void IHouseholdState.OnHouseholdCreated(int householdId)
+        {
+            if (householdId != _households + 1) throw new InvalidOperationException("生命周期的家户数与新家户 ID 不连续: " + householdId);
+            _hardship = Grow(_hardship, householdId);
+            _lastBirthDay = Grow(_lastBirthDay, householdId);
+            _births = Grow(_births, householdId);
+            _bereaved = Grow(_bereaved, householdId);
+            _lastEvent = Grow(_lastEvent, householdId);
+            _floodHits = Grow(_floodHits, householdId);
+            _households = householdId;
+        }
+
+        void IHouseholdState.OnMemberMoved(int personId, int from, int to) { } // 历史留在原家户；生育间隔按母亲（K3），不需要迁移
+
+        private static int[] Grow(int[] a, int length)
+        {
+            int[] b = new int[length];
+            Array.Copy(a, b, a.Length);
+            return b;
         }
 
         /// <summary>S8：规范层把玩家决定的社会成本记到家户困境上（internal：只有 Core 里的系统可调用）。</summary>
@@ -880,7 +902,9 @@ namespace Colony.Core.Lifecycle
             int events = _records.Log.Count;
             if (reading)
             {
-                if (persons != _persons || households != _households || cells != _cells || skills != _skills) throw new InvalidDataException("生命周期存档的规模与当前世界不一致");
+                // K4：家户数以人口为准（人口先读档；家户可能多于构造时）
+                if (persons != _persons || households != _pop.HouseholdCount || cells != _cells || skills != _skills) throw new InvalidDataException("生命周期存档的规模与当前世界不一致");
+                _households = households;
                 if (processed < 0 || rejected < 0 || dropped < 0 || births < 0 || deaths < 0 || adoptions < 0 || transitions < 0 || outbreaks < 0 || floods < 0 || waiting < 0)
                     throw new InvalidDataException("生命周期计数为负");
                 if (scanned < 0 || scanned > events) throw new InvalidDataException("生命周期扫描位置超出事件日志: " + scanned);

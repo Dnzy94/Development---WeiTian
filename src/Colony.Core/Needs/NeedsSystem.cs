@@ -41,6 +41,7 @@ namespace Colony.Core.Needs
                 throw new InvalidOperationException("需求系统必须排在气候系统与人口系统之后");
             _context = context;
             _model = new NeedsModel(_params, _population.Model);
+            _population.RegisterHouseholdState(_model); // K4：需求数组随新家户增长；成员移动后重算
             context.Player.Register(new NeedsPlayerView(this));
             context.Oracle.Register(new NeedsOracleView(this));
         }

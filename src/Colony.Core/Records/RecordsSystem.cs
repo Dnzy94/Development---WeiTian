@@ -103,6 +103,7 @@ namespace Colony.Core.Records
             if (_climate.Model == null || _water.Model == null || _population.Model == null || _needs.Model == null || _health.Model == null)
                 throw new InvalidOperationException("记录系统必须排在气候、水、人口、需求、健康系统之后");
             _model = new RecordsModel(context.Seed, _params, _population.Model, _extended);
+            _population.RegisterHouseholdState(_model); // K4：家户故事与地点上限随新家户增长
             context.Player.Register(new RecordsPlayerView(this));
             context.Oracle.Register(new RecordsOracleView(this));
         }

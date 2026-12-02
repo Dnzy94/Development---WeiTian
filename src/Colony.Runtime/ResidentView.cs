@@ -42,6 +42,8 @@ namespace Colony.Runtime
         public int AgeBand;
         public int HouseholdId;
         public int HomeCell;
+        /// <summary>K4：家户没有住宅（HomeCell 是聚落中心的暂住位置）。</summary>
+        public bool Homeless;
         public int Job;
         /// <summary>今天要去的地方（工作点 / 农田 / 上课或带徒的工作点）；待在家时 = HomeCell。</summary>
         public int DestinationCell;
@@ -129,7 +131,8 @@ namespace Colony.Runtime
                 r.AgeYears = pop.AgeDays(id) / 360;
                 r.AgeBand = needs == null ? AgeBand.Worker : needs.BandOf(id);
                 r.HouseholdId = pop.HouseholdOf(id);
-                r.HomeCell = spatial.HomeCell(r.HouseholdId);
+                r.Homeless = !spatial.HasHome(r.HouseholdId);
+                r.HomeCell = spatial.LocationCell(r.HouseholdId); // K4：没有住宅的家户暂住在聚落中心
                 r.Job = pop.JobOf(id);
                 r.WorkCell = Job.IsValid(r.Job) ? spatial.WorkplaceCell(r.Job) : -1;
                 r.JobSkill = Job.IsValid(r.Job) ? pop.Skill(id, r.Job - 1) : 0;
@@ -248,7 +251,8 @@ namespace Colony.Runtime
             if (r.Talented) text += "\nTalent: gifted";
             text += "\nStatus: " + StatusLabel(r.Status);
             if (r.LessonSkill != 0) text += " (" + WorldView.JobLabel(r.LessonSkill) + (r.MentorId != 0 ? ", mentor #" + r.MentorId : "") + ")";
-            text += "\nHome: " + world.CellX(r.HomeCell) + "," + world.CellY(r.HomeCell);
+            text += r.Homeless ? "\nHome: none (staying at the center " + world.CellX(r.HomeCell) + "," + world.CellY(r.HomeCell) + ")"
+                : "\nHome: " + world.CellX(r.HomeCell) + "," + world.CellY(r.HomeCell);
             if (r.WorkCell >= 0) text += "\nWork: " + world.CellX(r.WorkCell) + "," + world.CellY(r.WorkCell);
             if (r.DestinationCell != r.HomeCell) text += "\nGoing to: " + world.CellX(r.DestinationCell) + "," + world.CellY(r.DestinationCell);
             return text;

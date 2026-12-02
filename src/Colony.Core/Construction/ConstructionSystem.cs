@@ -335,6 +335,8 @@ namespace Colony.Core.Construction
         public int BuiltHouses { get { return H.BuiltHouses; } }
         public int OvercrowdedHouseholds { get { return H.OvercrowdedHouseholds; } }
         public int Shortfall { get { return H.Shortfall; } }
+        /// <summary>K4：住在没有住宅的家户里的在世居民数。</summary>
+        public int UnhousedResidents { get { return H.UnhousedResidents; } }
     }
 
     /// <summary>真相视图：同玩家视图，另加施工量、计数、摘要。</summary>

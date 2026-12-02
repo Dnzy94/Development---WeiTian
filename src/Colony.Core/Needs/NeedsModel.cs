@@ -13,7 +13,7 @@ namespace Colony.Core.Needs
     /// - 状态：最近一次结算的游戏日数、当日温度，以及每个家户的构成与需求。全部由人口与当日温度确定性推出，读档时逐项重算校验。
     /// 不读取视图、不读取环境系统：温度由系统层传入。全部整数运算。
     /// </summary>
-    public sealed class NeedsModel
+    public sealed class NeedsModel : IHouseholdState
     {
         public const int MaxLoadPermille = 100000;
 
@@ -50,6 +50,32 @@ namespace Colony.Core.Needs
         public int ProcessedDays { get { return _processedDays; } }
         public int Temperature01C { get { return _temperature01C; } }
         public int HouseholdCount { get { return _children.Length; } }
+
+        /// <summary>K4（DD-014）：新家户没有成员，需求为 0（下一次日结照常重算）。</summary>
+        void IHouseholdState.OnHouseholdCreated(int householdId)
+        {
+            if (householdId != _children.Length + 1) throw new InvalidOperationException("需求的家户数与新家户 ID 不连续: " + householdId);
+            _children = Grow(_children, householdId);
+            _workers = Grow(_workers, householdId);
+            _elderly = Grow(_elderly, householdId);
+            _load = Grow(_load, householdId);
+            _food = Grow(_food, householdId);
+            _water = Grow(_water, householdId);
+            _fuel = Grow(_fuel, householdId);
+        }
+
+        /// <summary>K4：成员移动后立即按当日温度重算（需求是派生量，存档时必须与人口一致）。</summary>
+        void IHouseholdState.OnMemberMoved(int personId, int from, int to)
+        {
+            Resync();
+        }
+
+        private static int[] Grow(int[] a, int length)
+        {
+            int[] b = new int[length];
+            Array.Copy(a, b, a.Length);
+            return b;
+        }
         public int ColdThreshold01C { get { return _p.ColdThreshold01C; } }
 
         private void CheckHousehold(int householdId)

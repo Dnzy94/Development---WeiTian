@@ -160,7 +160,7 @@ namespace Colony.Core.Workshop
                 for (int h = 1; h <= hh; h++)
                 {
                     demands[h - 1] = _needs.Model.Fuel(h);
-                    homes[h - 1] = _spatial.Model.HomeCell(h);
+                    homes[h - 1] = _spatial.Model.LocationCell(h); // K4：没有住宅的家户在中心
                 }
                 satisfaction = _model.BurnFuelAt(demands, homes, _storage.Resources);
             }

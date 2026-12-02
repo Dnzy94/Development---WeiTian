@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Colony.Core.Kernel;
+using Colony.Core.Population;
 using Colony.Core.World;
 
 namespace Colony.Core.Spatial
@@ -15,11 +16,16 @@ namespace Colony.Core.Spatial
     /// - 聚落中心格（不是河道时）保留为中心空地，不放建筑。
     /// 位置是存档状态（读档时校验在网格内与数量一致），参与状态哈希。不做动画、移动与寻路。
     /// </summary>
-    public sealed class SpatialModel
+    public sealed class SpatialModel : IHouseholdState
     {
+        /// <summary>K4（DD-014）：没有住宅的家户的住所格。</summary>
+        public const int NoHome = -1;
+
         private readonly int _width;
         private readonly int _height;
         private readonly int _activeContainers;
+        private readonly int _center;        // K4：聚落中心格（由参数决定，不存档）
+        private readonly int _initialHomes;  // K4：开局家户数（开局住宅）；之后新建的家户可以没有住所
         private int[] _home;
         private int[] _container;
         private int[] _work;
@@ -44,6 +50,8 @@ namespace Colony.Core.Spatial
             _activeContainers = activeContainers;
             int cells = _width * _height;
             int center = Cell(parameters.CenterX, parameters.CenterY);
+            _center = center;
+            _initialHomes = households;
             bool[] blocked = new bool[cells];
             for (int c = 0; c < cells; c++) blocked[c] = terrain.River[c];
             if (reservedCells != null)
@@ -134,12 +142,43 @@ namespace Colony.Core.Spatial
             if (cell < 0 || cell >= _width * _height) throw new ArgumentOutOfRangeException("cell");
         }
 
-        /// <summary>家户（从 1 开始）的住所格。</summary>
+        /// <summary>家户（从 1 开始）的住所格；K4：运行中新建、还没有住宅的家户返回 NoHome（-1）。</summary>
         public int HomeCell(int household)
         {
             if (household < 1 || household > _home.Length) throw new ArgumentOutOfRangeException("household");
             return _home[household - 1];
         }
+
+        /// <summary>K4：家户是否有住所格（开局家户一定有）。</summary>
+        public bool HasHome(int household) { return HomeCell(household) != NoHome; }
+
+        /// <summary>
+        /// K4：家户生活的位置 = 住所格；没有住宅时 = 聚落中心格（暂住在中心空地）。只用于距离（取粮、燃料、上工、学习、邻居）；
+        /// 洪水、土地损伤等"房子本身"的计算用 HomeCell 并跳过没有住宅的家户。开局家户与 HomeCell 相同。
+        /// </summary>
+        public int LocationCell(int household)
+        {
+            int home = HomeCell(household);
+            return home == NoHome ? _center : home;
+        }
+
+        /// <summary>聚落中心格。</summary>
+        public int CenterCell { get { return _center; } }
+
+        /// <summary>K4：开局家户数（它们的住所在构造时排好）。</summary>
+        public int InitialHouseholdCount { get { return _initialHomes; } }
+
+        /// <summary>K4：家户 householdId 新建：住所 = NoHome（不分配住宅）。</summary>
+        void IHouseholdState.OnHouseholdCreated(int householdId)
+        {
+            if (householdId != _home.Length + 1) throw new InvalidOperationException("空间模型的家户数与新家户 ID 不连续: " + householdId);
+            int[] home = new int[householdId];
+            Array.Copy(_home, home, _home.Length);
+            home[householdId - 1] = NoHome;
+            _home = home;
+        }
+
+        void IHouseholdState.OnMemberMoved(int personId, int from, int to) { }
 
         /// <summary>容器（从 0 开始，即仓储编号）所在格。</summary>
         public int ContainerCell(int container)
@@ -171,6 +210,12 @@ namespace Colony.Core.Spatial
 
         public void Serialize(ISerializer s)
         {
+            Serialize(s, -1);
+        }
+
+        /// <summary>K4：households = 读档时期望的家户数（-1 = 与当前相同；SpatialSystem 传人口的家户数）。</summary>
+        public void Serialize(ISerializer s, int households)
+        {
             bool reading = s.IsReading;
             int width = _width;
             int height = _height;
@@ -181,13 +226,24 @@ namespace Colony.Core.Spatial
             if (reading)
             {
                 if (width != _width || height != _height) throw new InvalidDataException("空间网格尺寸与存档不一致");
-                if (homes != _home.Length) throw new InvalidDataException("家户数量与存档不一致: " + homes);
+                int expected = households < 0 ? _home.Length : households;
+                if (homes != expected || homes < _initialHomes) throw new InvalidDataException("家户数量与存档不一致: " + homes);
             }
-            int[] home = reading ? new int[_home.Length] : _home;
+            int[] home = reading ? new int[homes] : _home;
             int[] container = reading ? new int[_container.Length] : _container;
             int[] work = reading ? new int[_work.Length] : _work;
             int cells = _width * _height;
-            for (int i = 0; i < home.Length; i++) SerializeCell(s, ref home[i], cells, "住所", i + 1);
+            for (int i = 0; i < home.Length; i++)
+            {
+                if (i >= _initialHomes)
+                {
+                    // K4：新建的家户可以没有住所（NoHome）
+                    s.Serialize(ref home[i]);
+                    if (reading && (home[i] < NoHome || home[i] >= cells)) throw new InvalidDataException("住所 " + (i + 1) + " 的位置非法: " + home[i]);
+                    continue;
+                }
+                SerializeCell(s, ref home[i], cells, "住所", i + 1);
+            }
             for (int i = 0; i < container.Length; i++) SerializeCell(s, ref container[i], cells, "容器", i);
             for (int i = 0; i < work.Length; i++) SerializeCell(s, ref work[i], cells, "工作点", i + 1);
             if (!reading) return;

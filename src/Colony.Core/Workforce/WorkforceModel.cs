@@ -275,7 +275,7 @@ namespace Colony.Core.Workforce
             CheckJob(job);
             if (_spatial == null) return -1;
             int work = job == Job.Construction ? _cCell() : _spatial.WorkplaceCell(job);
-            return _spatial.Distance(_spatial.HomeCell(_pop.HouseholdOf(person)), work);
+            return _spatial.Distance(_spatial.LocationCell(_pop.HouseholdOf(person)), work); // K4：没有住宅的家户在中心
         }
 
         /// <summary>S8：规范对岗位效用的调整（居民按自己的规范选择）。null 表示没有规范层，行为与旧版完全一致。</summary>

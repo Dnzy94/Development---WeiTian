@@ -47,7 +47,7 @@ namespace Colony.Core.Norms
         private readonly SpatialModel _spatial;
         private readonly WaterModel _water;
         private readonly int _persons;
-        private readonly int _households;
+        private int _households { get { return _pop.HouseholdCount; } } // K4：家户上限以人口为准（家户只增不删）
 
         private int[][] _n = NewFields(FieldCount, MaxNorms);
         private int[] _src = new int[MaxNorms * SourceSlots];
@@ -101,7 +101,6 @@ namespace Colony.Core.Norms
             _spatial = spatial;
             _water = water;
             _persons = population.PersonCount;
-            _households = population.HouseholdCount;
             _inherited = new int[_persons];
             _scanned = records.Log.Count;
         }
@@ -252,6 +251,7 @@ namespace Colony.Core.Norms
                     return alive > 0 ? Clamp1000((long)_health.HouseholdSick(ctx) * 1000 / alive) : 0;
                 }
                 int home = _spatial.HomeCell(owner > 0 ? owner : 1);
+                if (home == SpatialModel.NoHome) return 0; // K4：没有住宅的家户没有地块证据
                 int depth = _water.DepthMm(home);
                 if (depth > 0) return 800;
                 int damage = _life.LandDamage(home) / 4;
@@ -912,10 +912,22 @@ namespace Colony.Core.Norms
             int ctx = _n[FCtx][i];
             int owner = _n[FOwner][i];
             int site = (_n[FType][i] == NormType.Avoidance && ctx >= 1) ? ctx : owner;
-            if (site > 0) return Clamp1000(_life.LandDamage(_spatial.HomeCell(site)) + _life.FloodHitsOf(site) * 100L);
+            if (site > 0) return Clamp1000(HomeLandDamage(site) + _life.FloodHitsOf(site) * 100L);
             long sum = 0;
-            for (int h = 1; h <= _households; h++) sum += _life.LandDamage(_spatial.HomeCell(h)) + _life.FloodHitsOf(h) * 100L;
-            return Clamp1000(sum / _households);
+            int housed = 0;
+            for (int h = 1; h <= _households; h++)
+            {
+                if (!_spatial.HasHome(h)) continue; // K4：只平均有住宅的家户（开局家户都有）
+                sum += HomeLandDamage(h) + _life.FloodHitsOf(h) * 100L;
+                housed++;
+            }
+            return housed == 0 ? 0 : Clamp1000(sum / housed);
+        }
+
+        private int HomeLandDamage(int household)
+        {
+            int home = _spatial.HomeCell(household);
+            return home == SpatialModel.NoHome ? 0 : _life.LandDamage(home);
         }
 
         /// <summary>事件记录里同一季节的洪水够多，产生季节性社区候选规范（上下文 = 100 + 季节）。</summary>

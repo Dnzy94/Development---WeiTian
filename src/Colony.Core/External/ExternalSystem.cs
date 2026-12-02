@@ -223,6 +223,7 @@ namespace Colony.Core.External
             _model = new ExternalModel(context.Seed, _params, _water.Terrain, _spatial.Model, _spatial.Parameters.CenterX, _spatial.Parameters.CenterY, _population.Model,
                 _needs.Model, _health.Model, _climate.Model, _storage.Resources, _records.Model, _lifecycle.Model, _norms.Model);
             _workforce.Model.SetAway(_model.IsAway);
+            _population.RegisterHouseholdState(_model); // K4：外部世界的家户数组随新家户增长
             context.Player.Register(new ExternalPlayerView(this));
             context.Oracle.Register(new ExternalOracleView(this));
         }

@@ -13,7 +13,7 @@ namespace Colony.Core.Records
     /// </summary>
     public sealed class HouseholdStories
     {
-        private readonly int _households;
+        private int _households; // K4：随新家户增长
         private readonly int _people;
         private readonly int _cap;
         private int[] _count;
@@ -42,6 +42,28 @@ namespace Colony.Core.Records
         }
 
         public int Cap { get { return _cap; } }
+
+        /// <summary>K4（DD-014）：新家户 householdId 没有故事（条目区多 Cap 个空位）。已有家户的故事不动。</summary>
+        internal void AddHousehold(int householdId)
+        {
+            if (householdId != _households + 1) throw new InvalidOperationException("家户故事的家户数与新家户 ID 不连续: " + householdId);
+            _count = Grow(_count, householdId);
+            int size = householdId * _cap;
+            _event = Grow(_event, size);
+            _weight = Grow(_weight, size);
+            _firsthand = Grow(_firsthand, size);
+            _heard = Grow(_heard, size);
+            _tradition = Grow(_tradition, size);
+            _first = Grow(_first, size);
+            _households = householdId;
+        }
+
+        private static int[] Grow(int[] a, int length)
+        {
+            int[] b = new int[length];
+            Array.Copy(a, b, a.Length);
+            return b;
+        }
 
         private int House(int householdId)
         {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Colony.Core.Kernel;
 
@@ -20,6 +21,7 @@ namespace Colony.Core.Population
         private FamilyParams _family;
         private FamilyReport _familyReport;
         private SimContext _context;
+        private readonly List<IHouseholdState> _householdStates = new List<IHouseholdState>(); // K4：按家户索引的状态，按注册（= Attach）顺序
 
         public PopulationSystem(PopulationParams parameters)
             : this(parameters, 0)
@@ -101,6 +103,48 @@ namespace Colony.Core.Population
             _model.StepDay();
         }
 
+        /// <summary>
+        /// K4（DD-014）：按家户索引保存状态的模型在自己的系统 Attach 时注册（只能在 Core 里注册）。
+        /// 家户数的唯一权威是 PopulationModel.HouseholdCount；注册者必须在 OnHouseholdCreated 里把自己的家户数据扩到新的家户数。
+        /// </summary>
+        internal void RegisterHouseholdState(IHouseholdState state)
+        {
+            if (state == null) throw new ArgumentNullException("state");
+            if (_householdStates.Contains(state)) return;
+            _householdStates.Add(state);
+        }
+
+        /// <summary>
+        /// K4（DD-014）：唯一的新建家户入口。分配下一个家户 ID（单调递增、永不复用），家户为空、没有住宅；
+        /// 随后按注册顺序通知所有按家户索引的状态把数据扩到新的家户数（初值确定、不改动已有家户的数据）。
+        /// 没有玩家命令调用它（K5 分户才会用）；不移动任何人、不改亲属关系、不分配住宅。
+        /// </summary>
+        public int CreateHousehold()
+        {
+            if (_model == null) throw new InvalidOperationException("人口系统尚未 Attach");
+            int id = _model.AddHousehold();
+            for (int i = 0; i < _householdStates.Count; i++) _householdStates[i].OnHouseholdCreated(id);
+            return id;
+        }
+
+        /// <summary>
+        /// K4（DD-014）：把一名在世居民移到另一个已存在的家户（带校验；不实现分户规则）。
+        /// 只改"人 → 家户"与成员索引；亲属关系、年龄、技能、岗位不变；已有家户的历史（出生数、故事、规范）留在原家户。
+        /// 移动后通知按家户索引的状态（需求立即重算，存档与人口一致）。
+        /// </summary>
+        public HouseholdMoveResult MoveMemberToHousehold(int personId, int targetHousehold)
+        {
+            if (_model == null) throw new InvalidOperationException("人口系统尚未 Attach");
+            if (personId < 1 || personId > _model.BornCount) return HouseholdMoveResult.InvalidPerson;
+            if (!_model.IsAlive(personId)) return HouseholdMoveResult.NotAlive;
+            if (targetHousehold < 1 || targetHousehold > _model.HouseholdCount) return HouseholdMoveResult.InvalidHousehold;
+            int from = _model.HouseholdOf(personId);
+            if (from == targetHousehold) return HouseholdMoveResult.SameHousehold;
+            _model.MoveToHousehold(personId, targetHousehold);
+            for (int i = 0; i < _householdStates.Count; i++) _householdStates[i].OnMemberMoved(personId, from, targetHousehold);
+            return HouseholdMoveResult.Ok;
+        }
+
         public bool TryHandle(ICommand command, SimContext context)
         {
             return false;
@@ -115,6 +159,29 @@ namespace Colony.Core.Population
             _model.Serialize(s);
             _kinship.Serialize(s); // K1：性别与亲属关系（K1 之前的存档在这里被明确拒绝）
         }
+    }
+
+    /// <summary>K4（DD-014）：MoveMemberToHousehold 的结果。</summary>
+    public enum HouseholdMoveResult
+    {
+        Ok = 0,
+        InvalidPerson = 1,   // 不存在或尚未出生
+        NotAlive = 2,        // 已死亡或已离开聚落
+        InvalidHousehold = 3,
+        SameHousehold = 4,
+    }
+
+    /// <summary>
+    /// K4（DD-014）：按家户索引保存状态的模型。PopulationSystem.CreateHousehold 按注册顺序调用；
+    /// 实现必须确定（只依赖家户 ID 与已有状态），并且不改动已有家户的数据。
+    /// </summary>
+    internal interface IHouseholdState
+    {
+        /// <summary>家户 householdId（= 新的家户数）刚刚建立：把数据扩到 householdId 个家户并填初值。</summary>
+        void OnHouseholdCreated(int householdId);
+
+        /// <summary>一名居民从 from 移到了 to（只有派生数据需要重算；历史不搬）。</summary>
+        void OnMemberMoved(int personId, int from, int to);
     }
 
     /// <summary>K3（DD-013）：玩家可见的家庭关系（伴侣、生父母、子女数）。与家户无关。</summary>

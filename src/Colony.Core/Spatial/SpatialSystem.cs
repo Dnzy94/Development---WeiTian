@@ -53,6 +53,7 @@ namespace Colony.Core.Spatial
             if (_population.Model == null) throw new InvalidOperationException("空间系统必须排在人口系统之后");
             int[] reserved = _reservedCells == null ? null : _reservedCells();
             _model = new SpatialModel(_params, _terrain, _population.Model.HouseholdCount, reserved, _activeContainers);
+            _population.RegisterHouseholdState(_model); // K4：新家户没有住所
             context.Player.Register(new SpatialPlayerView(this));
             context.Oracle.Register(new SpatialOracleView(this));
         }
@@ -72,7 +73,7 @@ namespace Colony.Core.Spatial
             s.Serialize(ref fingerprint);
             if (s.IsReading && fingerprint != _params.Fingerprint())
                 throw new InvalidDataException("空间参数与存档不一致：存档来自另一套空间参数");
-            _model.Serialize(s);
+            _model.Serialize(s, _population.Model.HouseholdCount); // K4：家户数以人口为准（人口先读档）
         }
     }
 
@@ -89,6 +90,10 @@ namespace Colony.Core.Spatial
         public int Width { get { return _system.Model.Width; } }
         public int Height { get { return _system.Model.Height; } }
         public int HomeCell(int household) { return _system.Model.HomeCell(household); }
+        /// <summary>K4：家户是否有住所（新建的家户默认没有）。</summary>
+        public bool HasHome(int household) { return _system.Model.HasHome(household); }
+        /// <summary>K4：家户生活的位置（住所；没有住宅时为聚落中心）。</summary>
+        public int LocationCell(int household) { return _system.Model.LocationCell(household); }
         public int ContainerCell(int container) { return _system.Model.ContainerCell(container); }
         public int WorkplaceCell(int job) { return _system.Model.WorkplaceCell(job); }
     }

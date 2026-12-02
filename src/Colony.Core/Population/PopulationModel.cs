@@ -40,6 +40,10 @@ namespace Colony.Core.Population
         private int _born;
         private readonly int _reserve;
         private int _householdCount;
+        private readonly int _initialHouseholds; // K4：开局家户数（由种子与参数决定，不存档；读档时校验家户数不少于它）
+
+        /// <summary>K4（DD-014）：家户 ID 的上限（存档校验与扩容的硬上限）。家户只增不删，ID 永不复用。</summary>
+        public const int MaxHouseholds = 4096;
 
         private int[] _alive;
         private int[] _ageDays;
@@ -123,7 +127,11 @@ namespace Colony.Core.Population
 
             _nextPersonId = _born + 1;
             _nextHouseholdId = _householdCount + 1;
+            _initialHouseholds = _householdCount;
         }
+
+        /// <summary>K4：开局家户数。ID 1..InitialHouseholdCount 是开局家户，之后的是运行中新建的家户。</summary>
+        public int InitialHouseholdCount { get { return _initialHouseholds; } }
 
         private const int ClimateDaysPerYear = 360;
 
@@ -334,6 +342,20 @@ namespace Colony.Core.Population
             _job[index] = NoJob;
         }
 
+        /// <summary>
+        /// K4（DD-014）：新建一个空家户，返回它的 ID（= NextHouseholdId，单调递增、永不复用、不重排）。
+        /// 只改变家户数与成员索引；不移动任何人。其他按家户索引的系统由 PopulationSystem.CreateHousehold 统一扩容。internal。
+        /// </summary>
+        internal int AddHousehold()
+        {
+            if (_householdCount >= MaxHouseholds) throw new InvalidOperationException("家户数已达上限 " + MaxHouseholds);
+            int id = _nextHouseholdId;
+            _householdCount = id;
+            _nextHouseholdId = id + 1;
+            RebuildMembers();
+            return id;
+        }
+
         /// <summary>把在世的人换到另一个家户（孤儿收养用）。internal。</summary>
         internal void MoveToHousehold(int personId, int householdId)
         {
@@ -461,7 +483,8 @@ namespace Colony.Core.Population
             s.Serialize(ref households);
             if (reading)
             {
-                if (households < 0 || households > count) throw new InvalidDataException("家户数量非法: " + households);
+                // K4：家户可以多于人员位（新建的家户可以是空的），上限是 MaxHouseholds；开局家户永不删除
+                if (households < _initialHouseholds || households > MaxHouseholds) throw new InvalidDataException("家户数量非法: " + households);
                 if (nextHousehold != households + 1) throw new InvalidDataException("下一个家户的 ID 必须等于家户数加一（目前没有家户被移除）");
             }
 
@@ -477,7 +500,8 @@ namespace Colony.Core.Population
                     // 空家户（0 个成员）只可能由孤儿收养 MoveToHousehold 产生：全员在世、全部被移走（死者会留在成员表）。
                     // 家户不删除、不重新编号（事件、故事、规范都按家户 ID 引用它），所以有生命周期（预留位 > 0）的链路里它是合法的历史状态。
                     // 没有预留位的 S3a 链路没有任何移动成员的途径，仍要求每户至少 1 人。见 ADR-0030 附录 B。
-                    int minMembers = _reserve > 0 ? 0 : 1;
+                    // K4：运行中新建的家户（ID > 开局家户数）一开始就是空的，任何链路里都合法。
+                    int minMembers = (_reserve > 0 || h >= _initialHouseholds) ? 0 : 1;
                     if (memberCount < minMembers || total + memberCount > count) throw new InvalidDataException("家户成员数量非法: 家户 " + (h + 1));
                     starts[h] = total;
                 }

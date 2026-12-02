@@ -132,7 +132,10 @@ namespace Colony.Runtime
             Dictionary<long, int> slots = new Dictionary<long, int>();
 
             for (int h = 1; h <= spatialOracle.HouseholdCount; h++)
+            {
+                if (!spatial.HasHome(h)) continue; // K4：新建的家户没有住宅
                 Add(WorldObjectKind.House, h, spatial.HomeCell(h), "House (household " + h + ")", new string[0], slots);
+            }
 
             for (int c = 0; c < storage.ContainerCount; c++)
             {

@@ -573,7 +573,7 @@ namespace Colony.Core.Education
 
         private int HomeDistance(int person, int skillIndex)
         {
-            return _space.Distance(_space.HomeCell(_pop.HouseholdOf(person)), _space.WorkplaceCell(skillIndex + 1));
+            return _space.Distance(_space.LocationCell(_pop.HouseholdOf(person)), _space.WorkplaceCell(skillIndex + 1)); // K4
         }
 
         private long TeacherScore(int person, int skillIndex)

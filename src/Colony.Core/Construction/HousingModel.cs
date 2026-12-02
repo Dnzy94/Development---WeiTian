@@ -53,7 +53,8 @@ namespace Colony.Core.Construction
         {
             ConstructionParams p = _construction.Parameters;
             int households = _pop.HouseholdCount;
-            int n = households;
+            int initial = _spatial.InitialHouseholdCount; // K4：开局住宅只属于开局家户；新建的家户默认没有住宅
+            int n = initial;
             for (int s = 1; s <= _construction.SiteCount; s++)
                 if (_construction.SiteState(s) == ConstructionState.Complete && p.IsHousing(_construction.SiteDef(s))) n++;
             _count = n;
@@ -65,7 +66,7 @@ namespace Colony.Core.Construction
             _residents = new int[n];
             _homeOf = new int[households + 1];
             int i = 0;
-            for (int h = 1; h <= households; h++, i++)
+            for (int h = 1; h <= initial; h++, i++)
             {
                 _origin[i] = HouseOrigin.Initial;
                 _ref[i] = h;
@@ -88,7 +89,14 @@ namespace Colony.Core.Construction
                 _capacity[i] = p.HousingCapacity[_construction.SiteDef(s)];
                 i++;
             }
+            _unhoused = 0;
+            for (int h = initial + 1; h <= households; h++) if (_homeOf[h] == 0) _unhoused += AliveMembers(h); // K4：没有住宅的家户成员
         }
+
+        private int _unhoused;
+
+        /// <summary>K4：住在没有住宅的家户里的在世居民数（新建家户在 K5 入住之前）。</summary>
+        public int UnhousedResidents { get { return _unhoused; } }
 
         private int AliveMembers(int household)
         {

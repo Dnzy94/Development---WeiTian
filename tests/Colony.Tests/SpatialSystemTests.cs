@@ -466,7 +466,7 @@ namespace Colony.Tests
         [Fact]
         public void PlayerView_ExposesOnlyPositions_WhileTheOracleAlsoExposesDistanceAndDigest()
         {
-            Assert.True(PublicNames(typeof(SpatialPlayerView)).SetEquals(new string[] { "Width", "Height", "HomeCell", "ContainerCell", "WorkplaceCell" }),
+            Assert.True(PublicNames(typeof(SpatialPlayerView)).SetEquals(new string[] { "Width", "Height", "HomeCell", "HasHome", "LocationCell", "ContainerCell", "WorkplaceCell" }), // K4：有没有住宅、住在哪里也是位置事实
                 "空间玩家视图的公开成员应只有位置相关的几项: " + string.Join(",", PublicNames(typeof(SpatialPlayerView))));
             HashSet<string> oracle = PublicNames(typeof(SpatialOracleView));
             Assert.Contains("Distance", oracle);

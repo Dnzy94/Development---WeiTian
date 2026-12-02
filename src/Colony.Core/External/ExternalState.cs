@@ -57,7 +57,7 @@ namespace Colony.Core.External
         public readonly int Sites;
         public readonly int Routes;
         public readonly int Persons;
-        public readonly int Households;
+        public int Households; // K4：随新家户增长（AddHousehold）
         public readonly int Traders;
         public readonly int SkillCount;
         public readonly int MissionCap;
@@ -187,6 +187,25 @@ namespace Colony.Core.External
             {
                 for (int k = 0; k < f.Length; k++) s.Serialize(ref f[k][i]);
             }
+        }
+
+        /// <summary>K4（DD-014）：新家户 = 开局初值（Pref = -1、LastLeave = -1、ScarceBuys = StorageProposed = 0）。</summary>
+        internal void AddHousehold(int householdId)
+        {
+            if (householdId != Households + 1) throw new System.InvalidOperationException("外部世界的家户数与新家户 ID 不连续: " + householdId);
+            Pref = GrowWith(Pref, householdId, -1);
+            ScarceBuys = GrowWith(ScarceBuys, householdId, 0);
+            StorageProposed = GrowWith(StorageProposed, householdId, 0);
+            LastLeave = GrowWith(LastLeave, householdId, -1);
+            Households = householdId;
+        }
+
+        private static int[] GrowWith(int[] a, int length, int fill)
+        {
+            int[] b = new int[length];
+            System.Array.Copy(a, b, a.Length);
+            for (int i = a.Length; i < length; i++) b[i] = fill;
+            return b;
         }
 
         private static void SerArray(ISerializer s, int[] a)

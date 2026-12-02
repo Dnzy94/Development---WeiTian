@@ -409,7 +409,7 @@ namespace Colony.Core.External
             for (int h2 = 1; h2 <= _households; h2++)
             {
                 if (h2 == household || _life.AliveCountOf(h2) < 1) continue;
-                int d = _spatial.Distance(_spatial.HomeCell(household), _spatial.HomeCell(h2));
+                int d = _spatial.Distance(_spatial.LocationCell(household), _spatial.LocationCell(h2)); // K4：没有住宅的家户在中心
                 if (d < bestDist) { bestDist = d; neighbor = h2; }
             }
             int[] witnesses = neighbor > 0 ? AliveKin(neighbor, 0) : new int[0];

@@ -19,7 +19,7 @@ namespace Colony.Core.External
     /// 所有产出都进入既有系统：资源进资源库存，伤病进健康，死亡走生命周期的死亡通道，做法进规范层，事件进事件日志与记忆。
     /// 不做寻路、不做实时控制、不做叙事文本。
     /// </summary>
-    public sealed partial class ExternalModel
+    public sealed partial class ExternalModel : IHouseholdState
     {
         private const int StSitePick = 1, StSiteType = 2, StSiteAttr = 3, StObserve = 6, StReveal = 7, StNoise = 10, StInjury = 11, StDisease = 12, StDeath = 13,
             StPractice = 14, StArrival = 20, StGroup = 21, StMember = 22, StTrader = 30, StLeave = 40, StTrial = 51;
@@ -42,7 +42,7 @@ namespace Colony.Core.External
         private readonly int _height;
         private readonly int _center;
         private readonly int _persons;
-        private readonly int _households;
+        private int _households { get { return _pop.HouseholdCount; } } // K4：家户上限以人口为准
         private readonly int _skills;
 
         // ----- 静态世界（重新生成，不存档） -----
@@ -107,7 +107,6 @@ namespace Colony.Core.External
             _height = terrain.Height;
             _center = centerY * _width + centerX;
             _persons = population.PersonCount;
-            _households = population.HouseholdCount;
             _skills = population.SkillCount;
             BuildSites();
             BuildRoutes();
@@ -116,6 +115,14 @@ namespace Colony.Core.External
             _st = NewState();
             ResetDynamic(_st);
         }
+
+        /// <summary>K4（DD-014）：新家户的外部世界状态 = 开局初值（Pref = -1、LastLeave = -1、其余 0）。</summary>
+        void IHouseholdState.OnHouseholdCreated(int householdId)
+        {
+            _st.AddHousehold(householdId);
+        }
+
+        void IHouseholdState.OnMemberMoved(int personId, int from, int to) { } // 家户历史（救急、迁出记录）不搬
 
         private ExternalState NewState()
         {
@@ -155,7 +162,7 @@ namespace Colony.Core.External
         {
             int cells = _width * _height;
             bool[] blocked = new bool[cells];
-            for (int h = 1; h <= _spatial.HouseholdCount; h++) blocked[_spatial.HomeCell(h)] = true;
+            for (int h = 1; h <= _spatial.HouseholdCount; h++) if (_spatial.HasHome(h)) blocked[_spatial.HomeCell(h)] = true;
             int[] cand = new int[cells];
             ulong[] keys = new ulong[cells];
             int n = 0;

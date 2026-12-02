@@ -161,7 +161,7 @@ namespace Colony.Core.Agriculture
                 for (int h = 1; h <= hh; h++)
                 {
                     demands[h - 1] = _needs.Model.Food(h);
-                    homes[h - 1] = _spatial.Model.HomeCell(h);
+                    homes[h - 1] = _spatial.Model.LocationCell(h); // K4：没有住宅的家户从中心取粮
                 }
                 satisfaction = _model.EatDayAt(demands, homes, _resources);
             }

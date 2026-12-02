@@ -143,6 +143,16 @@ namespace Colony.Core.Outcome
             _prevDeparted = departed;
 
             int households = _pop.HouseholdCount;
+            if (_prevBirths.Length < households)
+            {
+                // K4：运行中新建的家户（诊断数组按需增长；新家户出生数从 0 开始）
+                int[] pb = new int[households];
+                int[] lb = new int[households];
+                Array.Copy(_prevBirths, pb, _prevBirths.Length);
+                Array.Copy(_lastBirthDay, lb, _lastBirthDay.Length);
+                _prevBirths = pb;
+                _lastBirthDay = lb;
+            }
             // Births() 运行时已经占用的槽位 = 前一天结束时的已出生数（同日迁入发生在它之后）
             int free = _pop.PersonCount - (_prevNext - 1);
             int minYears = _life.FertileMinYears;

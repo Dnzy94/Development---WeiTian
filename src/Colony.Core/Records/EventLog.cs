@@ -73,7 +73,7 @@ namespace Colony.Core.Records
 
         private readonly ulong _seed;
         private readonly int _people;
-        private readonly int _households;
+        private int _households; // K4：事件地点（家户 ID）的上限，随新家户增长
         private int _count;
         private int _poolCount;
         private int _dropped;
@@ -102,6 +102,13 @@ namespace Colony.Core.Records
             _extended = extendedTypes;
             _seed = seed;
             _people = people;
+            _households = households;
+        }
+
+        /// <summary>K4：新家户建立后放宽地点上限（只增不减）。</summary>
+        internal void SetHouseholdLimit(int households)
+        {
+            if (households < _households) throw new ArgumentOutOfRangeException("households");
             _households = households;
         }
 

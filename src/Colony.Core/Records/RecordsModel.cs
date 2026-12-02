@@ -16,7 +16,7 @@ namespace Colony.Core.Records
     /// - 积怨：只能由显式命令产生（ApplyCommand）；双方亲历。
     /// 观察顺序固定：先洪水，再按人 ID 升序、病类升序，因此事件 ID 完全由状态决定。
     /// </summary>
-    public sealed class RecordsModel
+    public sealed class RecordsModel : IHouseholdState
     {
         public const int DiseaseCount = 5;
         public const int Untracked = -1;
@@ -25,7 +25,7 @@ namespace Colony.Core.Records
         private readonly RecordsParams _p;
         private readonly PopulationModel _population;
         private readonly int _people;
-        private readonly int _households;
+        private int _households; // K4：随新家户增长
         private EventLog _log;
         private RelationshipModel _relations;
         private MemoryModel _memory;
@@ -40,6 +40,17 @@ namespace Colony.Core.Records
             : this(seed, parameters, population, false)
         {
         }
+
+        /// <summary>K4（DD-014）：新家户没有故事；事件日志与记忆的地点上限扩到新的家户数。</summary>
+        void IHouseholdState.OnHouseholdCreated(int householdId)
+        {
+            if (householdId != _households + 1) throw new InvalidOperationException("记录的家户数与新家户 ID 不连续: " + householdId);
+            _log.SetHouseholdLimit(householdId);
+            _stories.AddHousehold(householdId);
+            _households = householdId;
+        }
+
+        void IHouseholdState.OnMemberMoved(int personId, int from, int to) { } // 故事属于原家户；记忆属于人，跟人走
 
         /// <summary>extendedEvents 为 true 时事件日志接受 S7 的生命周期事件类型。false 与 S3d 完全一致。</summary>
         public RecordsModel(ulong seed, RecordsParams parameters, PopulationModel population, bool extendedEvents)
@@ -262,13 +273,14 @@ namespace Colony.Core.Records
             int[] open = reading ? new int[_openOnset.Length] : _openOnset;
             for (int i = 0; i < open.Length; i++) s.Serialize(ref open[i]);
 
-            EventLog log = reading ? new EventLog(_seed, _people, _households, _log.Extended) : _log;
+            int households = reading ? _population.HouseholdCount : _households; // K4：读档时家户数以人口为准（人口先读档）
+            EventLog log = reading ? new EventLog(_seed, _people, households, _log.Extended) : _log;
             RelationshipModel relations = reading ? RelationshipModel.CreateEmpty(_people) : _relations;
             MemoryModel memory = reading ? new MemoryModel(_people, _p.MemoryCap) : _memory;
-            HouseholdStories stories = reading ? new HouseholdStories(_households, _people, _p.StoryCap) : _stories;
+            HouseholdStories stories = reading ? new HouseholdStories(households, _people, _p.StoryCap) : _stories;
             log.Serialize(s);
             relations.Serialize(s);
-            memory.Serialize(s, log.Count, _households);
+            memory.Serialize(s, log.Count, households);
             stories.Serialize(s, log.Count);
             if (!reading) return;
 
@@ -288,6 +300,7 @@ namespace Colony.Core.Records
             _rejectedCommands = rejected;
             _openOnset = open;
             _log = log;
+            _households = households;
             _relations = relations;
             _memory = memory;
             _stories = stories;

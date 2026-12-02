@@ -117,6 +117,7 @@ namespace Colony.Core.Lifecycle
             _model = new LifecycleModel(context.Seed, _params, _population.Model, _needs.Model, _health.Model, _records.Model,
                 _spatial.Model, _agriculture.Model, _water.Model, _population.Kinship);
             if (_population.Family != null) _model.SetCoupleBirthChance(_population.Family.CoupleBirthChance10k); // K3：伴侣生育概率（family.json）
+            _population.RegisterHouseholdState(_model); // K4：家户数组随新家户增长
             context.Player.Register(new LifecyclePlayerView(this));
             context.Oracle.Register(new LifecycleOracleView(this));
         }
