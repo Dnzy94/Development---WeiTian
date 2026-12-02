@@ -125,7 +125,7 @@
 ## 7. 劳动力（Workforce）
 
 - **岗位**：1 Farming、2 Forestry、3 Mining、4 Crafting、5 Textile、6 Cooking（`Job`）。
-- **目标人数**：0–64（`WorkforceParams.MaxQuota` = 64）。Core 数值优先级 1–100，数值小的先补缺。
+- **目标人数**：0–64（`WorkforceParams.MaxQuota` = 64）。Core 数值优先级 1–100，数值小的先补缺。默认优先级（C1 起，ADR-0047）：农业 1、林业 2、炊事 3、采矿 4、手工 5、纺织 6。
 - **界面四档优先级**：Critical / High / Normal / Low，映射为 10 / 20 / 30 / 40 + 岗位默认优先级（`ManagementController.TierValue`）。
 - **分配规则**：
   - 每天第一个 tick 执行：释放不合格者 → 释放超额者 → 按优先级从**空闲**合格者中补缺；
@@ -194,9 +194,9 @@
 
 | 预设 | 人数 | 年龄 | Food | Seed | Fuel | Timber | Farming / Forestry / Mining / Crafting / Textile / Cooking |
 |---|---:|---|---:|---:|---:|---:|---|
-| easy | 15 | 12–50 | 8000 | 1500 | 150 | 20 | 4 / 2 / 1 / 1 / 1 / 0 |
-| normal（默认） | 25 | 0–60（默认） | 7500 | 800 | 200 | 20 | 6 / 3 / 1 / 1 / 1 / 0 |
-| hard | 35 | 0–60（默认） | 9500 | 800 | 280 | 20 | 8 / 3 / 1 / 2 / 2 / 0 |
+| easy | 15 | 12–50 | 8000 | 1500 | 150 | 20 | 3 / 2 / 2 / 1 / 2 / 0（C1，ADR-0047） |
+| normal（默认） | 25 | 0–60（默认） | 7500 | 800 | 200 | 20 | 4 / 3 / 2 / 2 / 2 / 0（C1，ADR-0047） |
+| hard | 35 | 0–60（默认） | 9500 | 800 | 280 | 20 | 8 / 3 / 2 / 2 / 2 / 0（C1，ADR-0047） |
 
 - 与引导文件给出的基线**一致**（"Workshop" 对应 `crafting`）。
 - `legacy` 预设 = 引入预设之前的游戏（`workforce.json` 的默认目标为 6 / 3 / 2 / 2 / 2 / 1）。

@@ -8,21 +8,21 @@
       "age_min_years": 12,
       "age_max_years": 50,
       "stock": { "food": 8000000, "seed": 1500000, "fuel": 150000, "timber": 20000 },
-      "quota": { "farming": 4, "forestry": 2, "mining": 1, "crafting": 1, "textile": 1, "cooking": 0 }
+      "quota": { "farming": 3, "forestry": 2, "mining": 2, "crafting": 1, "textile": 2, "cooking": 0 }
     },
     "normal": {
       "label": "Normal",
       "description": "Balanced starting population and resource pressure.",
       "population": 25,
       "stock": { "food": 7500000, "seed": 800000, "fuel": 200000, "timber": 20000 },
-      "quota": { "farming": 6, "forestry": 3, "mining": 1, "crafting": 1, "textile": 1, "cooking": 0 }
+      "quota": { "farming": 4, "forestry": 3, "mining": 2, "crafting": 2, "textile": 2, "cooking": 0 }
     },
     "hard": {
       "label": "Hard",
       "description": "More survivors, but greater food, fuel and workforce pressure.",
       "population": 35,
       "stock": { "food": 9500000, "seed": 800000, "fuel": 280000, "timber": 20000 },
-      "quota": { "farming": 8, "forestry": 3, "mining": 1, "crafting": 2, "textile": 2, "cooking": 0 }
+      "quota": { "farming": 8, "forestry": 3, "mining": 2, "crafting": 2, "textile": 2, "cooking": 0 }
     }
   }
 }

@@ -84,9 +84,12 @@ namespace Colony.Tests
             Assert.True(edu.Priority > 9);
         }
 
-        /// <summary>与 008 实验同方向：Normal 默认没有毕业，取消保护后出现毕业（3 个种子 × 3 年）。</summary>
+        /// <summary>
+        /// 3 个种子 × 3 年。C1 之前 Normal 默认没有毕业（008 实验）；C1 把开局目标调成"每个有目标的岗位人数不少于配方所需"
+        /// （采矿、手工、纺织各 2 人），默认开局就有教师来源，出现毕业；取消保护后同样有毕业。
+        /// </summary>
         [Fact]
-        public void LoweringProtection_ProducesGraduates_WhereTheDefaultHasNone()
+        public void Graduates_AppearByDefaultAfterC1_AndAlsoWithNoProtectedJobs()
         {
             int defaultQualified = 0, openQualified = 0;
             for (ulong seed = 1; seed <= 3; seed++)
@@ -106,7 +109,7 @@ namespace Colony.Tests
                 openQualified += new RulesText(b).QualifiedResidents;
                 Assert.Equal(b.Simulation.Oracle.Get<SkillsOracleView>().TotalGraduates, new RulesText(b).QualifiedResidents);
             }
-            Assert.Equal(0, defaultQualified);
+            Assert.True(defaultQualified > 0, "C1 default Normal should produce graduates: " + defaultQualified);
             Assert.True(openQualified > 0, "graduates with no protected jobs: " + openQualified);
         }
 

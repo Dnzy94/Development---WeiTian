@@ -148,8 +148,12 @@ namespace Colony.Tests
             JObject workforce = JObject.Parse(File.ReadAllText(S5Fixture.WorkforcePath));
             workforce["job2"]["default_priority"] = 2;
             workforce["job6"]["default_priority"] = 3;
+            // C1 开局经济校准（ADR-0047）：采矿先于手工、纺织补缺（采石 / 挖黏土要 2 人才能开工，手工没有石头也做不了工具）
+            workforce["job3"]["default_priority"] = 4;
+            workforce["job4"]["default_priority"] = 5;
+            workforce["job5"]["default_priority"] = 6;
             Assert.True(JToken.DeepEquals(workforce, JObject.Parse(File.ReadAllText(RepoPaths.Combine("content", "workforce.json")))),
-                "workforce.json 与夹具的差异超出 ADR-0030 登记的 S10 校准");
+                "workforce.json 与夹具的差异超出 ADR-0030（S10）与 ADR-0047（C1）登记的校准");
             JObject workshop = JObject.Parse(File.ReadAllText(S5Fixture.WorkshopPath));
             workshop["recipe0"]["workers"] = 1;
             workshop["recipe0"]["out_qty"] = 5000;

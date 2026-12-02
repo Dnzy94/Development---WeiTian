@@ -11,17 +11,17 @@
   },
   "job3": {
     "default_quota": 2,
-    "default_priority": 6,
+    "default_priority": 4,
     "min_skill": 0
   },
   "job4": {
     "default_quota": 2,
-    "default_priority": 4,
+    "default_priority": 5,
     "min_skill": 0
   },
   "job5": {
     "default_quota": 2,
-    "default_priority": 5,
+    "default_priority": 6,
     "min_skill": 0
   },
   "job6": {
