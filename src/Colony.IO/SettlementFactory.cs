@@ -66,6 +66,9 @@ namespace Colony.IO
             Colony.Core.Population.PopulationParams popParams = PopulationParamFile.Read(P(contentDirectory, "population"));
             preset.ApplyTo(popParams);
             PopulationSystem pop = new PopulationSystem(popParams, life.ReserveSlots);
+            // K2（DD-011）：开局家庭（成年年龄沿用 needs.json 的年龄段：儿童 ≤ child_max_years）
+            Colony.Core.Needs.NeedsParams needsParams = NeedsParamFile.Read(P(contentDirectory, "needs"));
+            pop.ConfigureFamily(FamilyParamFile.Read(P(contentDirectory, "family"), needsParams.ChildMaxYears + 1));
             Colony.Core.Agriculture.AgricultureParams agriParams = AgricultureParamFile.Read(P(contentDirectory, "agriculture"));
             preset.ApplyTo(agriParams);
             Colony.Core.Storage.StorageParams storageParams = StorageParamFile.Read(P(contentDirectory, "storage"));
@@ -73,7 +76,7 @@ namespace Colony.IO
             // C0（ADR-0046）：建筑避开开局农田（与农业系统 Attach 时用同一个确定性选田函数，土地系统在空间系统之前挂接），只有真实存在的容器才是建筑
             TerrainData fieldTerrain = terrain;
             spatial.ConfigurePlacement(delegate { return Colony.Core.Agriculture.AgricultureModel.SelectFields(agriParams, fieldTerrain, land.Model); }, storageParams.ContainerCount);
-            NeedsSystem needs = new NeedsSystem(NeedsParamFile.Read(P(contentDirectory, "needs")), climate, pop);
+            NeedsSystem needs = new NeedsSystem(needsParams, climate, pop);
             HealthSystem health = new HealthSystem(HealthParamFile.Read(P(contentDirectory, "health")), climate, water, pop, needs);
             CalibrationParams calibration = CalibrationParamFile.Read(P(contentDirectory, "calibration"));
             health.ConfigureRespiratoryAggravateCold01C(calibration.RespiratoryAggravateCold01C);

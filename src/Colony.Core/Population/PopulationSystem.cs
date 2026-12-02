@@ -17,6 +17,8 @@ namespace Colony.Core.Population
         private readonly int _reserve;
         private PopulationModel _model;
         private KinshipModel _kinship;
+        private FamilyParams _family;
+        private FamilyReport _familyReport;
         private SimContext _context;
 
         public PopulationSystem(PopulationParams parameters)
@@ -36,10 +38,36 @@ namespace Colony.Core.Population
 
         public string Name { get { return "population"; } }
 
+        private ulong SaveFingerprint()
+        {
+            ulong f = _params.Fingerprint();
+            if (_family == null) return f;
+            HashSerializer h = new HashSerializer();
+            h.Serialize(ref f);
+            ulong g = _family.Fingerprint();
+            h.Serialize(ref g);
+            return h.Hash;
+        }
+
         public PopulationModel Model { get { return _model; } }
 
         /// <summary>K1（DD-010）：居民性别与亲属关系（与家户成员分开；只用居民 ID）。</summary>
         public KinshipModel Kinship { get { return _kinship; } }
+
+        /// <summary>
+        /// K2（DD-011）：装配期配置初始家庭生成（Attach 之前）。配置后，Attach 时在现有开局家户内部按年龄与性别建立伴侣与生父母关系；
+        /// 不改变任何人的家户、年龄、技能。参数指纹并入人口存档指纹。不配置时与 K1 相同（没有关系）。
+        /// </summary>
+        public void ConfigureFamily(FamilyParams family)
+        {
+            if (_model != null) throw new InvalidOperationException("初始家庭必须在 Attach 之前配置");
+            if (family == null) throw new ArgumentNullException("family");
+            family.Validate();
+            _family = family;
+        }
+
+        /// <summary>开局家庭生成的统计（没有配置时为 null；不存档）。</summary>
+        public FamilyReport FamilyReport { get { return _familyReport; } }
 
         public PopulationParams Parameters { get { return _params; } }
 
@@ -58,6 +86,7 @@ namespace Colony.Core.Population
             _context = context;
             _model = new PopulationModel(context.Seed, _params, _reserve);
             _kinship = new KinshipModel(context.Seed, _model.PersonCount); // 全部人员位（含预留位）的性别由（种子，ID）确定
+            if (_family != null) _familyReport = FamilyGenerator.Generate(context.Seed, _model, _kinship, _family); // K2：初始家庭
             context.Player.Register(new PopulationPlayerView(this));
             context.Oracle.Register(new PopulationOracleView(this));
         }
@@ -75,9 +104,9 @@ namespace Colony.Core.Population
 
         public void Serialize(ISerializer s)
         {
-            ulong fingerprint = _params.Fingerprint();
+            ulong fingerprint = SaveFingerprint();
             s.Serialize(ref fingerprint);
-            if (s.IsReading && fingerprint != _params.Fingerprint())
+            if (s.IsReading && fingerprint != SaveFingerprint())
                 throw new InvalidDataException("人口参数与存档不一致：存档来自另一套人口参数");
             _model.Serialize(s);
             _kinship.Serialize(s); // K1：性别与亲属关系（K1 之前的存档在这里被明确拒绝）

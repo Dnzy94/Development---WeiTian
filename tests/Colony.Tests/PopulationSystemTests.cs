@@ -219,7 +219,7 @@ namespace Colony.Tests
                     }
                 }
             }
-            Assert.Equal(4, checkedFiles); // K1 起多了 KinshipModel.cs（同样不得读取视图或环境）
+            Assert.Equal(5, checkedFiles); // K1 起多了 KinshipModel.cs，K2 起多了 FamilyGenerator.cs（同样不得读取视图或环境）
         }
 
         [Fact]

@@ -1,0 +1,13 @@
+{
+  "parent": {
+    "min_age_at_birth_years": 16,
+    "mother_max_age_gap": 45,
+    "father_max_age_gap": 55,
+    "single_parent_allowed": 1
+  },
+  "partner": {
+    "min_age_years": 18,
+    "max_age_gap": 10,
+    "share_permille": 1000
+  }
+}

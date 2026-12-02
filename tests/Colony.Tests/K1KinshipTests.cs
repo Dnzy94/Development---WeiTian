@@ -27,26 +27,23 @@ namespace Colony.Tests
 
         private static KinshipModel Kin(GameSession s) { return Pop(s).Kinship; }
 
-        /// <summary>第一对异性、在世的成年人与一个比他们小 16 岁以上的人（只用于测试关系写入，不代表真实家庭）。</summary>
+        /// <summary>
+        /// 一女一男与第三个人（只用于测试关系写入规则，不代表真实家庭）。K2 起开局居民已有初始家庭关系，
+        /// 所以从还没出生的预留人员位里取（亲属模型覆盖全部人员位，它们没有任何关系）。
+        /// </summary>
         private static void PickTrio(GameSession s, out int mother, out int father, out int child)
         {
             PopulationModel pop = Pop(s).Model;
             KinshipModel k = Kin(s);
             mother = father = child = 0;
-            for (int minYears = 40; minYears >= 16 && child == 0; minYears -= 4)
+            for (int id = pop.BornCount + 1; id <= pop.PersonCount; id++)
             {
-                mother = father = 0;
-                for (int id = 1; id <= pop.BornCount; id++)
-                {
-                    if (pop.AgeDays(id) < minYears * 360) continue;
-                    if (k.SexOf(id) == BiologicalSex.Female && mother == 0) mother = id;
-                    if (k.SexOf(id) == BiologicalSex.Male && father == 0) father = id;
-                }
-                if (mother == 0 || father == 0) continue;
-                int young = Math.Min(pop.AgeDays(mother), pop.AgeDays(father)) - 16 * 360;
-                for (int id = 1; id <= pop.BornCount && child == 0; id++) if (id != mother && id != father && pop.AgeDays(id) < young) child = id;
+                if (k.SexOf(id) == BiologicalSex.Female && mother == 0) mother = id;
+                else if (k.SexOf(id) == BiologicalSex.Male && father == 0) father = id;
+                else if (child == 0) child = id;
             }
-            Assert.True(mother > 0 && father > 0 && child > 0);
+            if (mother > 0 && father > 0 && child > 0) return;
+            Assert.Fail("预留人员位不够");
         }
 
         // 1–3 性别
@@ -99,16 +96,17 @@ namespace Colony.Tests
             KinshipModel k = Kin(s);
             int m, f, c;
             PickTrio(s, out m, out f, out c);
+            int baseCount = k.Count, baseRejected = k.Rejected; // K2：开局家庭关系
             Assert.Equal(KinshipResult.Ok, k.AddBiologicalParent(m, c, 0));
             Assert.Equal(KinshipResult.Ok, k.AddBiologicalParent(f, c, 0));
-            Assert.Equal(2, k.Count);                                     // 两条，没有反向副本
+            Assert.Equal(baseCount + 2, k.Count);                                     // 两条，没有反向副本
             Assert.Equal(new[] { Math.Min(m, f), Math.Max(m, f) }, k.BiologicalParents(c));
             Assert.Equal(new[] { c }, k.BiologicalChildren(m));
             Assert.Empty(k.BiologicalParents(m));                         // 方向：母亲不是孩子的孩子
             Assert.Empty(k.BiologicalChildren(c));
-            Assert.Equal(KinshipType.BiologicalParent, k.TypeOf(1));
-            Assert.Equal(m, k.SubjectOf(1));
-            Assert.Equal(c, k.TargetOf(1));
+            Assert.Equal(KinshipType.BiologicalParent, k.TypeOf(baseCount + 1));
+            Assert.Equal(m, k.SubjectOf(baseCount + 1));
+            Assert.Equal(c, k.TargetOf(baseCount + 1));
             // 重复、第三个生父母、自指、祖先环都被拒绝
             Assert.Equal(KinshipResult.Duplicate, k.AddBiologicalParent(m, c, 0));
             int third = 1;
@@ -116,8 +114,8 @@ namespace Colony.Tests
             Assert.Equal(KinshipResult.TooManyParents, k.AddBiologicalParent(third, c, 0));
             Assert.Equal(KinshipResult.Self, k.AddBiologicalParent(c, c, 0));
             Assert.Equal(KinshipResult.Cycle, k.AddBiologicalParent(c, m, 0));
-            Assert.Equal(2, k.Count);
-            Assert.Equal(4, k.Rejected);
+            Assert.Equal(baseCount + 2, k.Count);
+            Assert.Equal(baseRejected + 4, k.Rejected);
         }
 
         [Fact]
@@ -195,13 +193,14 @@ namespace Colony.Tests
             KinshipModel k = Kin(s);
             PopulationModel pop = Pop(s).Model;
             int born = pop.BornCount;
+            int baseline = k.Count; // K2：开局家庭关系
             for (int id = 1; id < born; id++) Assert.Equal(KinshipResult.Ok, k.AddGuardian(id, id + 1, 0));
             ulong before = k.Digest();
             s.StepDays(5 * 360);
             int dead = 0;
             for (int id = 1; id <= born; id++) if (!pop.IsAlive(id)) dead++;
             Assert.True(dead > 0, "5 年里应该有人死亡");
-            Assert.Equal(born - 1, k.Count);
+            Assert.Equal(baseline + born - 1, k.Count);
             for (int id = 1; id < born; id++) Assert.Equal(new[] { id }, k.Guardians(id + 1)); // 死者的关系仍在、仍有效
             Assert.Equal(before, k.Digest());                              // 死亡没有改写任何关系
         }
@@ -216,17 +215,26 @@ namespace Colony.Tests
                 GameSession s = new GameSession(Content, 12345, preset);
                 KinshipModel k = Kin(s);
                 PopulationModel pop = Pop(s).Model;
-                Assert.Equal(0, k.Count);                                   // 开局没有任何父母 / 伴侣 / 监护（K2 才生成家庭）
+                // K2 起开局有初始家庭关系，但它们是按年龄与性别判断的，不是"同户 = 亲属"：
+                // 至少有一对同住的人没有任何亲属关系；没有监护关系；没有跨户的关系
+                int unrelatedPairs = 0;
                 for (int id = 1; id <= pop.BornCount; id++)
                 {
-                    Assert.Empty(k.BiologicalParents(id));
-                    Assert.Equal(0, k.ActivePartner(id));
                     int[] mates = pop.Housemates(id);
                     Assert.Equal(pop.HouseholdMemberCount(pop.HouseholdOf(id)) - 1, mates.Length);
-                    foreach (int m in mates) Assert.Equal(pop.HouseholdOf(id), pop.HouseholdOf(m));
+                    foreach (int m in mates)
+                    {
+                        Assert.Equal(pop.HouseholdOf(id), pop.HouseholdOf(m));
+                        bool related = k.ActivePartner(id) == m || k.AreCloseKin(id, m);
+                        if (!related && m > id) unrelatedPairs++;
+                    }
+                    foreach (int parent in k.BiologicalParents(id)) Assert.Equal(pop.HouseholdOf(id), pop.HouseholdOf(parent));
+                    Assert.Empty(k.Guardians(id));
                 }
-                s.StepDays(720);                                            // 出生、收养、落户都不会写入亲属关系（K1）
-                Assert.Equal(0, k.Count);
+                Assert.True(unrelatedPairs > 0, preset + "：应有同住但没有亲属关系的人");
+                int count = k.Count;
+                s.StepDays(720);                                            // 出生、收养、落户都不会写入亲属关系（K3 才写出生父母）
+                Assert.Equal(count, k.Count);
             }
         }
 
@@ -246,7 +254,15 @@ namespace Colony.Tests
             int expected = 0;
             for (int h = 1; h <= pop.HouseholdCount; h++) { int n = pop.HouseholdMemberCount(h); expected += n * (n - 1) / 2; }
             Assert.Equal(expected, housemateEdges);
-            Assert.Equal(0, Kin(s).Count);                                 // 它们没有被转换成亲属
+            // 它们没有被转换成亲属：亲属关系条数与同住对数无关，且至少有同住对没有亲属关系
+            int related = 0;
+            for (int i = 0; i < r.RelationshipCount; i++)
+            {
+                if (r.RelationKindAt(i) != RelationKind.Housemate) continue;
+                int a = r.RelationFrom(i), b = r.RelationTo(i);
+                if (Kin(s).ActivePartner(a) == b || Kin(s).AreCloseKin(a, b)) related++;
+            }
+            Assert.True(related < housemateEdges);
         }
 
         // 10–12 存档与确定性
@@ -345,6 +361,7 @@ namespace Colony.Tests
             PickTrio(b, out m, out f, out c);
             Assert.Equal(KinshipResult.Ok, Kin(b).AddPartner(m, f, 0));
             Assert.Equal(KinshipResult.Ok, Kin(b).AddBiologicalParent(m, c, 0));
+            Assert.Equal(KinshipResult.Ok, Kin(b).AddGuardian(1, 2, 0));
             a.StepDays(3 * 360); b.StepDays(3 * 360);
             Assert.Equal(Pop(a).Model.Digest(), Pop(b).Model.Digest());
             HousingPlayerView ha = a.Simulation.Player.Get<HousingPlayerView>(), hb = b.Simulation.Player.Get<HousingPlayerView>();
