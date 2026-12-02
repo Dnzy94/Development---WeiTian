@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Colony.Core.Agriculture;
 using Colony.Core.Kernel;
+using Colony.Core.Population;
 using Colony.Core.Spatial;
 using Colony.Core.Storage;
 using Colony.Core.Workforce;
@@ -127,13 +128,17 @@ namespace Colony.Core.Construction
         private readonly SpatialSystem _spatial;
         private readonly AgricultureSystem _agriculture;
         private readonly StorageSystem _storage;
+        private readonly PopulationSystem _population;
         private WorkforceSystem _workforce;
         private ConstructionModel _model;
+        private HousingModel _housing;
         private int _processedDays;
         private int _day;
 
-        public ConstructionSystem(ConstructionParams parameters, TerrainData terrain, SpatialSystem spatial, AgricultureSystem agriculture, StorageSystem storage)
+        public ConstructionSystem(ConstructionParams parameters, TerrainData terrain, SpatialSystem spatial, AgricultureSystem agriculture, StorageSystem storage, PopulationSystem population)
         {
+            if (population == null) throw new ArgumentNullException("population");
+            _population = population;
             if (parameters == null) throw new ArgumentNullException("parameters");
             if (terrain == null) throw new ArgumentNullException("terrain");
             if (spatial == null) throw new ArgumentNullException("spatial");
@@ -149,6 +154,8 @@ namespace Colony.Core.Construction
 
         public string Name { get { return "construction"; } }
         public ConstructionModel Model { get { return _model; } }
+        /// <summary>C2.2A：住宅（从建造、空间、人口推导，不存档；读取前调用 Refresh）。</summary>
+        public HousingModel Housing { get { return _housing; } }
         public ConstructionParams Parameters { get { return _params; } }
         public int ProcessedDays { get { return _processedDays; } }
 
@@ -178,7 +185,10 @@ namespace Colony.Core.Construction
             SpatialParams sp = _spatial.Parameters;
             int cx = Clamp(sp.CenterX, _terrain.Width), cy = Clamp(sp.CenterY, _terrain.Height);
             _model = new ConstructionModel(_params, _terrain, _spatial.Model, cy * _terrain.Width + cx, _agriculture.Model);
+            if (_population.Model == null) throw new InvalidOperationException("建造系统必须排在人口系统之后");
+            _housing = new HousingModel(_model, _spatial.Model, _population.Model);
             context.Player.Register(new ConstructionPlayerView(this));
+            context.Player.Register(new HousingPlayerView(this));
             context.Oracle.Register(new ConstructionOracleView(this));
         }
 
@@ -289,6 +299,42 @@ namespace Colony.Core.Construction
         public int Rejected { get { return M.Rejected; } }
         public int LastReject { get { return M.LastReject; } }
         public int Demand { get { return M.Demand(); } }
+    }
+
+    /// <summary>
+    /// C2.2A 住宅的玩家视图：哪间住宅、容量、住了哪个家户、几个人、是否空置、是否超员。都是玩家看得见的事实。
+    /// 读取前调用 Refresh()（按当前模拟状态重算，不改变模拟）。
+    /// </summary>
+    public sealed class HousingPlayerView
+    {
+        private readonly ConstructionSystem _system;
+
+        internal HousingPlayerView(ConstructionSystem system)
+        {
+            _system = system;
+        }
+
+        private HousingModel H { get { return _system.Housing; } }
+
+        public void Refresh() { H.Refresh(); }
+        public int HouseCount { get { return H.HouseCount; } }
+        public int Origin(int house) { return H.Origin(house); }
+        public int Reference(int house) { return H.Reference(house); }
+        public int Cell(int house) { return H.Cell(house); }
+        public int Capacity(int house) { return H.Capacity(house); }
+        public int Occupant(int house) { return H.Occupant(house); }
+        public int Residents(int house) { return H.Residents(house); }
+        public bool IsVacant(int house) { return H.IsVacant(house); }
+        public bool IsOvercrowded(int house) { return H.IsOvercrowded(house); }
+        public int HomeOf(int household) { return H.HomeOf(household); }
+        public int HouseOfSite(int site) { return H.HouseOfSite(site); }
+        public int TotalCapacity { get { return H.TotalCapacity; } }
+        public int HousedResidents { get { return H.HousedResidents; } }
+        public int OccupiedHouses { get { return H.OccupiedHouses; } }
+        public int VacantHouses { get { return H.VacantHouses; } }
+        public int BuiltHouses { get { return H.BuiltHouses; } }
+        public int OvercrowdedHouseholds { get { return H.OvercrowdedHouseholds; } }
+        public int Shortfall { get { return H.Shortfall; } }
     }
 
     /// <summary>真相视图：同玩家视图，另加施工量、计数、摘要。</summary>

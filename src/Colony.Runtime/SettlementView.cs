@@ -766,6 +766,14 @@ namespace Colony.Runtime
             }
             string text = "House\nHousehold " + household + "\nResidents: " + (c + a + e) + "  (adults " + a + ", children " + c + ", elders " + e + ")";
             foreach (string m in members) text += "\n  " + m;
+            // C2.2A（DD-009）：住宅容量与是否超员（Core 的住宅视图，从建造、住所、家户推导）
+            Colony.Core.Construction.HousingPlayerView housing = _session.Simulation.Player.Get<Colony.Core.Construction.HousingPlayerView>();
+            if (housing != null)
+            {
+                housing.Refresh();
+                int house = housing.HomeOf(household);
+                if (house >= 0) text += "\n" + ConstructionView.HouseLine(housing, house);
+            }
             return text;
         }
 

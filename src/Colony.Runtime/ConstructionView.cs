@@ -157,6 +157,27 @@ namespace Colony.Runtime
             return "";
         }
 
+        // ---------- 住宅（C2.2A，DD-009） ----------
+
+        public HousingPlayerView Housing { get { return _session.Simulation.Player.Get<HousingPlayerView>(); } }
+
+        /// <summary>一间住宅："住房：容量 4 · 居住 0 人 · 空置" / "… · 超员 2 人"。</summary>
+        public static string HouseLine(HousingPlayerView h, int house)
+        {
+            int cap = h.Capacity(house), res = h.Residents(house);
+            string state = h.IsVacant(house) ? UiText.T("house.vacant")
+                : (res > cap ? UiText.Format(UiText.Language, "house.over", res - cap) : UiText.Format(UiText.Language, "house.household", h.Occupant(house)));
+            return UiText.Format(UiText.Language, "house.line", cap, res, state);
+        }
+
+        /// <summary>住房汇总："住房：容量 30 · 居住 25 人 · 住宅 8 间（空置 2）· 超员家户 1"。</summary>
+        public string HousingText()
+        {
+            HousingPlayerView h = Housing;
+            h.Refresh();
+            return UiText.Format(UiText.Language, "house.summary", h.TotalCapacity, h.HousedResidents, h.HouseCount, h.VacantHouses, h.OvercrowdedHouseholds);
+        }
+
         // ---------- 命令（下一个 tick 执行，执行时 Core 重新检查合法性） ----------
 
         public void PlaceBuilding(int def, int x, int y, int rotation) { _session.Simulation.Enqueue(new PlaceBuildingCommand(def, x, y, rotation)); }

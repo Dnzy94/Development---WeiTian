@@ -399,7 +399,7 @@ namespace Weitian.Unity
             List<int> sites = _view.OpenSites();
             float pw = 520f;
             int rows = (defs.Count + 1 + 4) / 5;
-            float ph = 84f + rows * 30f + 48f + Mathf.Min(6, Mathf.Max(1, sites.Count)) * 26f + 30f;
+            float ph = 84f + rows * 30f + 70f + Mathf.Min(6, Mathf.Max(1, sites.Count)) * 26f + 30f;
             float left = 112f;
             if (_hud != null && _hud.DrawerRight > 0f) left = Mathf.Max(left, _hud.DrawerRight + 8f); // C2.1：左侧抽屉打开时放在它右边
             if (left + pw > w - 8f) left = Mathf.Max(8f, w - pw - 8f);
@@ -427,6 +427,8 @@ namespace Weitian.Unity
             y += 24f;
             GUI.Label(new Rect(x, y, pw - 20f, 20f), _view.BuildersHelp(), _row);
             y += 22f;
+            GUI.Label(new Rect(x, y, pw - 20f, 20f), _view.HousingText(), _row); // C2.2A：住房汇总
+            y += 22f;
             GUI.Label(new Rect(x, y, pw - 20f, 20f), UiText.T("build.sites"), _label);
             y += 22f;
             if (sites.Count == 0) { GUI.Label(new Rect(x, y, pw - 20f, 22f), UiText.T("build.no_sites"), _small); return r; }
@@ -450,21 +452,27 @@ namespace Weitian.Unity
             Camera cam = Camera.main;
             if (cam == null) return;
             ConstructionPlayerView p = _view.Player;
+            HousingPlayerView housing = _view.Housing;
+            housing.Refresh();
             int shown = 0;
             for (int s = 1; s <= p.SiteCount && shown < 40; s++)
             {
                 int state = p.SiteState(s);
-                if (state == ConstructionState.Complete || state == ConstructionState.Cancelled) continue;
+                if (state == ConstructionState.Cancelled) continue;
                 int def = p.SiteDef(s);
                 if (p.Parameters.Kind[def] != BuildingKind.Building) continue;
+                int house = state == ConstructionState.Complete ? housing.HouseOfSite(s) : -1;
+                if (state == ConstructionState.Complete && house < 0) continue; // 建成的非住宅不显示标签
                 int w, h;
                 ConstructionModel.Footprint(p.Parameters, def, p.SiteRotation(s), out w, out h);
                 Vector3 world = new Vector3((p.SiteX(s) + w * 0.5f) * Lot, DefHeight(def) + 2f, (p.SiteY(s) + h * 0.5f) * Lot);
                 Vector3 sp = cam.WorldToScreenPoint(world);
                 if (sp.z < 0) continue;
                 Vector2 g = new Vector2(sp.x / scale, (Screen.height - sp.y) / scale);
-                string text = ConstructionView.DefName(def) + " " + p.SiteProgressPermille(s) / 10 + "% · " + ConstructionView.StateName(state);
-                Rect r = new Rect(g.x - 90f, g.y - 12f, 180f, 20f);
+                string text = house >= 0 ? ConstructionView.DefName(def) + " · " + ConstructionView.HouseLine(housing, house)
+                    : ConstructionView.DefName(def) + " " + p.SiteProgressPermille(s) / 10 + "% · " + ConstructionView.StateName(state);
+                float lw = house >= 0 ? 340f : 180f;
+                Rect r = new Rect(g.x - lw / 2f, g.y - 12f, lw, 20f);
                 GUI.Box(r, GUIContent.none, _box);
                 GUI.Label(new Rect(r.x + 4, r.y + 1, r.width - 8, r.height - 2), text, _small);
                 shown++;

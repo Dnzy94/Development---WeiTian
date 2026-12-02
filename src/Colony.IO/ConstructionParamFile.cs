@@ -16,7 +16,7 @@ namespace Colony.IO
         private const string Prefix = "construction";
         private static readonly string[] ProfileNames = { "small", "medium", "large", "resource", "road" };
         private static readonly string[] MaterialNames = { "timber", "fiber", "lumber", "stone", "clay", "brick" };
-        private static readonly string[] DefKeys = { "kind", "width", "height", "profile", "terrain_mask", "crew", "work_days", "tools" };
+        private static readonly string[] DefKeys = { "kind", "width", "height", "profile", "terrain_mask", "crew", "work_days", "tools", "housing_capacity" };
 
         public static string MaterialName(int material) { return MaterialNames[material]; }
 
@@ -25,6 +25,7 @@ namespace Colony.IO
             List<string> p = new List<string>();
             p.Add("construction.grid.edge_reserve_cells");
             p.Add("construction.grid.bridge_max_span");
+            p.Add("construction.housing.initial_home_capacity");
             p.Add("construction.labour.default_quota");
             p.Add("construction.labour.default_priority");
             p.Add("construction.labour.carry_per_trip");
@@ -57,6 +58,7 @@ namespace Colony.IO
             ConstructionParams p = new ConstructionParams();
             p.EdgeReserveCells = G(root, "grid", "edge_reserve_cells");
             p.BridgeMaxSpan = G(root, "grid", "bridge_max_span");
+            p.InitialHomeCapacity = G(root, "housing", "initial_home_capacity");
             p.DefaultQuota = G(root, "labour", "default_quota");
             p.DefaultPriority = G(root, "labour", "default_priority");
             p.CarryPerTrip = G(root, "labour", "carry_per_trip");
@@ -79,6 +81,7 @@ namespace Colony.IO
                 p.Crew[d] = G(root, s, "crew");
                 p.WorkDays[d] = G(root, s, "work_days");
                 p.ToolsRequired[d] = G(root, s, "tools");
+                p.HousingCapacity[d] = G(root, s, "housing_capacity");
                 for (int m = 0; m < MaterialNames.Length; m++) p.Material[d * BuildMaterial.Count + m] = G(root, s, MaterialNames[m]);
             }
             p.Validate();

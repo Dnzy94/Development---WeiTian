@@ -72,6 +72,10 @@ namespace Colony.Core.Construction
         public int EdgeReserveCells = 1;
         public int BridgeMaxSpan = 12;
 
+        // ---------- 住宅（C2.2A，DD-009；数值 calibration pending） ----------
+        /// <summary>开局住宅（每个开局家户的住所）的容量（人）。</summary>
+        public int InitialHomeCapacity = 6;
+
         // ---------- 施工劳动力 ----------
         public int DefaultQuota = 4;
         public int DefaultPriority = 3;
@@ -98,6 +102,10 @@ namespace Colony.Core.Construction
         public int[] WorkDays = new int[MaxDefs];
         /// <summary>1 = 开工需要仓库里至少 1 件工具（不消耗，P-6）。</summary>
         public int[] ToolsRequired = new int[MaxDefs];
+        /// <summary>住宅容量（人）；0 = 不是住宅。只有普通建筑可以是住宅。</summary>
+        public int[] HousingCapacity = new int[MaxDefs];
+
+        public bool IsHousing(int def) { CheckDef(def); return HousingCapacity[def] > 0; }
         /// <summary>材料（游戏单位），下标 def × BuildMaterial.Count + 材料槽位。</summary>
         public int[] Material = new int[MaxDefs * BuildMaterial.Count];
 
@@ -129,6 +137,7 @@ namespace Colony.Core.Construction
         {
             Range(EdgeReserveCells, 0, 8, "grid.edge_reserve_cells");
             Range(BridgeMaxSpan, 1, 64, "grid.bridge_max_span");
+            Range(InitialHomeCapacity, 1, 64, "housing.initial_home_capacity");
             Range(DefaultQuota, 0, 64, "labour.default_quota");
             Range(DefaultPriority, 1, 100, "labour.default_priority");
             Range(CarryPerTrip, 1, 1000, "labour.carry_per_trip");
@@ -156,6 +165,8 @@ namespace Colony.Core.Construction
                 Range(Crew[d], 1, MaxCrew, n + ".crew");
                 Range(WorkDays[d], 1, 10000, n + ".work_days");
                 Range(ToolsRequired[d], 0, 1, n + ".tools");
+                Range(HousingCapacity[d], 0, 64, n + ".housing_capacity");
+                if (HousingCapacity[d] > 0 && Kind[d] != BuildingKind.Building) throw new ArgumentException(n + "：只有建筑可以是住宅");
                 for (int m = 0; m < BuildMaterial.Count; m++) Range(Material[d * BuildMaterial.Count + m], 0, 100000, n + ".material" + m);
                 if (Kind[d] != BuildingKind.Building && (Width[d] != 1 || Height[d] != 1)) throw new ArgumentException(n + "：道路与桥的占地必须是 1 × 1");
                 if (Kind[d] == BuildingKind.Bridge && TerrainMask[d] != 1 << TerrainClass.River) throw new ArgumentException(n + "：桥只能建在河道上");
@@ -183,6 +194,7 @@ namespace Colony.Core.Construction
             int v;
             v = EdgeReserveCells; h.Serialize(ref v);
             v = BridgeMaxSpan; h.Serialize(ref v);
+            v = InitialHomeCapacity; h.Serialize(ref v);
             v = DefaultQuota; h.Serialize(ref v);
             v = DefaultPriority; h.Serialize(ref v);
             v = CarryPerTrip; h.Serialize(ref v);
@@ -200,6 +212,7 @@ namespace Colony.Core.Construction
                 v = Crew[d]; h.Serialize(ref v);
                 v = WorkDays[d]; h.Serialize(ref v);
                 v = ToolsRequired[d]; h.Serialize(ref v);
+                v = HousingCapacity[d]; h.Serialize(ref v);
                 for (int m = 0; m < BuildMaterial.Count; m++) { v = Material[d * BuildMaterial.Count + m]; h.Serialize(ref v); }
             }
             return h.Hash;

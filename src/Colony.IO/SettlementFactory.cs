@@ -89,7 +89,7 @@ namespace Colony.IO
             if (worksiteControl) work.EnableWorksiteControl(); // U4：玩家可以暂停 / 恢复工作点（全部暂停关闭时模拟结果与 U3 相同，存档多一个暂停位图）
             // C2（ADR-0048）：建造系统（建造格、工地、施工岗位）。排在工坊之后、劳动力之前；施工者来自劳动力系统的施工岗位
             Colony.Core.Construction.ConstructionSystem construction = new Colony.Core.Construction.ConstructionSystem(
-                ConstructionParamFile.Read(P(contentDirectory, "construction")), terrain, spatial, agriculture, storage);
+                ConstructionParamFile.Read(P(contentDirectory, "construction")), terrain, spatial, agriculture, storage, pop);
             construction.ConnectWorkforce(work);
             EducationSystem education = new EducationSystem(EducationParamFile.Read(P(contentDirectory, "education")), pop, needs, work, workshop, spatial);
             RecordsSystem records = new RecordsSystem(RecordsParamFile.Read(P(contentDirectory, "records")), climate, water, pop, needs, health, true);

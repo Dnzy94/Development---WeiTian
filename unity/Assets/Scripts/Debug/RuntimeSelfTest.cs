@@ -910,6 +910,16 @@ namespace Weitian.Unity
             _log.Append("      C2 StateHash ").Append(before.ToString("X16")).Append(" at tick ").Append(Tick).Append('\n');
             Check("C2 UI did not change Core (same commands, direct stepping)", _c2Mirror.StateHash() == Hash, "tick " + Tick + "  " + Hash.ToString("X16"));
 
+            // C2.2A：住宅容量（开局住宅 = 家户住所；只有建成的住宅才加容量；说明文字来自 Core 的住宅视图）
+            Colony.Core.Construction.HousingPlayerView hv = view.Housing;
+            hv.Refresh();
+            int households = _host.Session.Simulation.Player.Get<Colony.Core.Spatial.SpatialPlayerView>() == null ? 0 : hv.HouseCount - hv.BuiltHouses;
+            Check("C2.2A housing: one starting home per household, built non-houses add no capacity", hv.BuiltHouses == 0 && hv.TotalCapacity == households * 6 && view.HousingText().Contains("capacity " + hv.TotalCapacity),
+                view.HousingText());
+            string houseText = hud.Settlement.DescribeHouse(1);
+            Check("C2.2A house description shows capacity and residents", houseText.Contains("\nHousing: capacity 6 · ") && houseText.StartsWith("House\nHousehold 1\nResidents: "),
+                houseText.Substring(houseText.LastIndexOf('\n') + 1));
+
             // C2.1：建造面板与提示框不重叠（正常窗口与窄窗口），同时显示时截图
             yield return C2LayoutCheck(hud, build, "1920x1080", "-c2-panel-toasts.png");
             Screen.SetResolution(1024, 700, FullScreenMode.Windowed);
