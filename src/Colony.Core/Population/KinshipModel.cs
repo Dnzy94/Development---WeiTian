@@ -95,6 +95,36 @@ namespace Colony.Core.Population
             _sex = new byte[personSlots];
         }
 
+        /// <summary>同样性别、没有任何关系的副本（开局家庭规划在它上面试算）。</summary>
+        public KinshipModel EmptyTwin()
+        {
+            KinshipModel twin = new KinshipModel(_people);
+            twin._sex = (byte[])_sex.Clone();
+            return twin;
+        }
+
+        /// <summary>开局用：把另一个模型（同人员位、同性别）的全部关系按顺序写进当前这个空模型（重放并校验）。</summary>
+        public void CopyRelationsFrom(KinshipModel other)
+        {
+            if (other == null) throw new ArgumentNullException("other");
+            if (_count != 0) throw new InvalidOperationException("只能复制到没有关系的模型");
+            if (other._people != _people) throw new ArgumentException("人员位数不同");
+            for (int i = 0; i < _people; i++) if (other._sex[i] != _sex[i]) throw new ArgumentException("性别不同");
+            for (int i = 0; i < other._count; i++)
+            {
+                int r;
+                switch (other._type[i])
+                {
+                    case KinshipType.BiologicalParent: r = AddBiologicalParent(other._subject[i], other._target[i], other._start[i]); break;
+                    case KinshipType.Partner: r = AddPartner(other._subject[i], other._target[i], other._start[i]); break;
+                    default: r = AddGuardian(other._subject[i], other._target[i], other._start[i]); break;
+                }
+                if (r != KinshipResult.Ok) throw new InvalidOperationException("复制亲属关系失败: " + r);
+                if (other._end[i] >= 0) { _end[_count - 1] = other._end[i]; _endReason[_count - 1] = other._endReason[i]; }
+            }
+            _rejected = 0;
+        }
+
         /// <summary>某个居民 ID 的性别：（种子，ID）的纯函数（新随机域，不影响其他随机结果）。</summary>
         public static int SexFor(ulong seed, int personId)
         {

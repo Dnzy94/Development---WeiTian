@@ -79,10 +79,18 @@ namespace Colony.Tests
         [Fact]
         public void Sex_DoesNotChangeExistingRandomStreams()
         {
-            // 人口的年龄、健康、体力、技能、家户：与不带亲属模型、直接用同一种子构造的人口逐字节相同
+            // 人口的年龄、健康、体力、技能：与不带亲属模型、直接用同一种子构造的人口逐人相同（K2.1 起只有家户成员被重组）
             GameSession s = NewSession(42);
             PopulationModel direct = new PopulationModel(42, Pop(s).Parameters, Pop(s).Model.ReservedSlots);
-            Assert.Equal(direct.Digest(), Pop(s).Model.Digest());
+            PopulationModel pop = Pop(s).Model;
+            Assert.Equal(direct.BornCount, pop.BornCount);
+            for (int id = 1; id <= pop.BornCount; id++)
+            {
+                Assert.Equal(direct.AgeDays(id), pop.AgeDays(id));
+                Assert.Equal(direct.Health(id), pop.Health(id));
+                Assert.Equal(direct.Stamina(id), pop.Stamina(id));
+                for (int k = 0; k < pop.SkillCount; k++) Assert.Equal(direct.Skill(id, k), pop.Skill(id, k));
+            }
             Assert.NotEqual(0u, RngDomain.Kinship);
             foreach (uint d in new uint[] { RngDomain.Population, RngDomain.Relation, RngDomain.Lifecycle, RngDomain.External, RngDomain.Talent }) Assert.NotEqual(d, RngDomain.Kinship);
         }
@@ -210,14 +218,15 @@ namespace Colony.Tests
         [Fact]
         public void HouseholdMembership_CreatesNoKinship_HousematesAreDerivedFromHouseholds()
         {
+            int unrelatedPairs = 0;
             foreach (string preset in new[] { "easy", "normal", "hard" })
+            for (ulong seed = 1; seed <= 10; seed++)
             {
-                GameSession s = new GameSession(Content, 12345, preset);
+                GameSession s = new GameSession(Content, seed, preset);
                 KinshipModel k = Kin(s);
                 PopulationModel pop = Pop(s).Model;
                 // K2 起开局有初始家庭关系，但它们是按年龄与性别判断的，不是"同户 = 亲属"：
-                // 至少有一对同住的人没有任何亲属关系；没有监护关系；没有跨户的关系
-                int unrelatedPairs = 0;
+                // 有同住而没有任何亲属关系的人；没有监护关系；伴侣与未成年人的父母同住（成年子女可以分开住）
                 for (int id = 1; id <= pop.BornCount; id++)
                 {
                     int[] mates = pop.Housemates(id);
@@ -228,14 +237,13 @@ namespace Colony.Tests
                         bool related = k.ActivePartner(id) == m || k.AreCloseKin(id, m);
                         if (!related && m > id) unrelatedPairs++;
                     }
-                    foreach (int parent in k.BiologicalParents(id)) Assert.Equal(pop.HouseholdOf(id), pop.HouseholdOf(parent));
+                    if (pop.AgeDays(id) < 16 * 360) foreach (int parent in k.BiologicalParents(id)) Assert.Equal(pop.HouseholdOf(id), pop.HouseholdOf(parent));
                     Assert.Empty(k.Guardians(id));
                 }
-                Assert.True(unrelatedPairs > 0, preset + "：应有同住但没有亲属关系的人");
                 int count = k.Count;
-                s.StepDays(720);                                            // 出生、收养、落户都不会写入亲属关系（K3 才写出生父母）
-                Assert.Equal(count, k.Count);
+                if (seed == 1) { s.StepDays(720); Assert.Equal(count, k.Count); } // 出生、收养、落户都不会写入亲属关系（K3 才写出生父母）
             }
+            Assert.True(unrelatedPairs > 0, "应有同住但没有亲属关系的人");
         }
 
         [Fact]

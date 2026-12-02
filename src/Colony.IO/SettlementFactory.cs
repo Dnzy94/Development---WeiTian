@@ -68,7 +68,9 @@ namespace Colony.IO
             PopulationSystem pop = new PopulationSystem(popParams, life.ReserveSlots);
             // K2（DD-011）：开局家庭（成年年龄沿用 needs.json 的年龄段：儿童 ≤ child_max_years）
             Colony.Core.Needs.NeedsParams needsParams = NeedsParamFile.Read(P(contentDirectory, "needs"));
-            pop.ConfigureFamily(FamilyParamFile.Read(P(contentDirectory, "family"), needsParams.ChildMaxYears + 1));
+            Colony.Core.Construction.ConstructionParams constructionParams = ConstructionParamFile.Read(P(contentDirectory, "construction"));
+            // K2.1（DD-012）：开局家户重组，每户不超过开局住宅容量
+            pop.ConfigureFamily(FamilyParamFile.Read(P(contentDirectory, "family"), needsParams.ChildMaxYears + 1, constructionParams.InitialHomeCapacity));
             Colony.Core.Agriculture.AgricultureParams agriParams = AgricultureParamFile.Read(P(contentDirectory, "agriculture"));
             preset.ApplyTo(agriParams);
             Colony.Core.Storage.StorageParams storageParams = StorageParamFile.Read(P(contentDirectory, "storage"));
@@ -92,7 +94,7 @@ namespace Colony.IO
             if (worksiteControl) work.EnableWorksiteControl(); // U4：玩家可以暂停 / 恢复工作点（全部暂停关闭时模拟结果与 U3 相同，存档多一个暂停位图）
             // C2（ADR-0048）：建造系统（建造格、工地、施工岗位）。排在工坊之后、劳动力之前；施工者来自劳动力系统的施工岗位
             Colony.Core.Construction.ConstructionSystem construction = new Colony.Core.Construction.ConstructionSystem(
-                ConstructionParamFile.Read(P(contentDirectory, "construction")), terrain, spatial, agriculture, storage, pop);
+                constructionParams, terrain, spatial, agriculture, storage, pop);
             construction.ConnectWorkforce(work);
             EducationSystem education = new EducationSystem(EducationParamFile.Read(P(contentDirectory, "education")), pop, needs, work, workshop, spatial);
             RecordsSystem records = new RecordsSystem(RecordsParamFile.Read(P(contentDirectory, "records")), climate, water, pop, needs, health, true);

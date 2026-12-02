@@ -14,21 +14,27 @@ namespace Colony.IO
         private static readonly string[] Paths =
         {
             "family.parent.min_age_at_birth_years", "family.parent.mother_max_age_gap", "family.parent.father_max_age_gap", "family.parent.single_parent_allowed",
+            "family.parent.adult_child_max_years", "family.parent.max_children",
             "family.partner.min_age_years", "family.partner.max_age_gap", "family.partner.share_permille",
         };
 
         public static string[] RegisteredPaths() { return (string[])Paths.Clone(); }
 
-        public static FamilyParams Read(string path, int adultMinYears)
+        /// <param name="adultMinYears">成年年龄（needs.json：child_max_years + 1）。</param>
+        /// <param name="householdCapacity">开局住宅容量（construction.json：housing.initial_home_capacity）。</param>
+        public static FamilyParams Read(string path, int adultMinYears, int householdCapacity)
         {
-            return Parse(ParamJson.ReadObject(path), adultMinYears);
+            return Parse(ParamJson.ReadObject(path), adultMinYears, householdCapacity);
         }
 
-        public static FamilyParams Parse(JObject root, int adultMinYears)
+        public static FamilyParams Parse(JObject root, int adultMinYears, int householdCapacity)
         {
             ParamJson.RequireRegistered(Prefix, root, Paths);
             FamilyParams p = new FamilyParams();
             p.AdultMinYears = adultMinYears;
+            p.HouseholdCapacity = householdCapacity;
+            p.AdultChildMaxYears = ParamJson.GetInt(Prefix, root, "parent", "adult_child_max_years");
+            p.MaxChildrenPerParent = ParamJson.GetInt(Prefix, root, "parent", "max_children");
             p.ParentMinAgeAtBirth = ParamJson.GetInt(Prefix, root, "parent", "min_age_at_birth_years");
             p.MotherMaxAgeGap = ParamJson.GetInt(Prefix, root, "parent", "mother_max_age_gap");
             p.FatherMaxAgeGap = ParamJson.GetInt(Prefix, root, "parent", "father_max_age_gap");

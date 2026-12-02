@@ -91,7 +91,7 @@ namespace Colony.Tests
             // U4 的实验把 GainedBy(SourceApprentice) 当作千分单位除以 1000，于是报出 0；它本来就是技能点。
             // 链路：结算时"师傅当天真的干了活"（S11.4 mentor_work = 1）为假的日子，学徒没有进度；授课不算干活。
             long gain = 0, checks = 0, worked = 0, teachingNotWork = 0;
-            for (ulong seed = 1; seed <= 3; seed++)
+            for (ulong seed = 1; seed <= 6; seed++) // K2.1：开局家户重组后扩大样本（种子 1–3 前三年恰好没有学徒增益）
             {
                 Simulation sim = SettlementFactory.Create(Content, seed, 4);
                 EducationOracleView view = sim.Oracle.Get<EducationOracleView>();

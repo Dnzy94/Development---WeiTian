@@ -3,7 +3,9 @@
     "min_age_at_birth_years": 16,
     "mother_max_age_gap": 45,
     "father_max_age_gap": 55,
-    "single_parent_allowed": 1
+    "single_parent_allowed": 1,
+    "adult_child_max_years": 30,
+    "max_children": 5
   },
   "partner": {
     "min_age_years": 18,

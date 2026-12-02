@@ -12,7 +12,9 @@ namespace Colony.Tests
     /// <summary>
     /// S10 读档回归（ADR-0030 附录 B）：孤儿收养把"只有儿童的初始家户"全部移走后，留下 0 成员家户；
     /// 运行时与写存档都允许它，读档却拒绝，导致十六系统生产链路无法读档。
-    /// 已知复现：seed 31，初始家户 5 = 两个儿童（8 岁、3 岁），第 1 天被收养后为空。
+    /// 原复现：seed 31，初始家户 5 = 两个儿童（8 岁、3 岁），第 1 天被收养后为空。
+    /// K2.1（DD-012）起开局家户按家庭重组，未成年人都与父母同住，开局不再有"只有儿童的家户"（300 个种子前两年都没有自然出现空家户），
+    /// 所以这里用与孤儿收养同一条路径（PopulationModel.MoveToHousehold）在开局把家户 5 的成员全部并入家户 1，构造同样的 0 成员家户。
     /// </summary>
     public class S10HouseholdSaveLoadTests
     {
@@ -48,6 +50,18 @@ namespace Colony.Tests
             Assert.Equal(born, listed);
         }
 
+        /// <summary>与孤儿收养同一条路径：把一个家户的在世成员全部搬到另一个家户（只在开局调用）。</summary>
+        private static void EmptyHousehold(Simulation sim, int household, int into)
+        {
+            PopulationSystem ps = null;
+            foreach (ISystem s in sim.Systems) if (s is PopulationSystem) ps = (PopulationSystem)s;
+            System.Reflection.MethodInfo move = typeof(PopulationModel).GetMethod("MoveToHousehold", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            int n = ps.Model.HouseholdMemberCount(household);
+            int[] members = new int[n];
+            for (int i = 0; i < n; i++) members[i] = ps.Model.HouseholdMemberAt(household, i);
+            foreach (int id in members) move.Invoke(ps.Model, new object[] { id, into });
+        }
+
         private static byte[] Save(Simulation sim)
         {
             return SaveBytes.Save(sim);
@@ -56,15 +70,17 @@ namespace Colony.Tests
         // ---- 1. 复现：根因状态确定性出现 ----
 
         [Fact]
-        public void Seed31_ChildOnlyHousehold_IsEmptiedByAdoptionOnDayOne()
+        public void Seed31_EmptiedHousehold_StaysEmptyAndKeepsItsId()
         {
             Simulation sim = SettlementFactory.Create(Content, Seed, 4);
             PopulationOracleView pop = sim.Oracle.Get<PopulationOracleView>();
-            Assert.Equal(2, pop.HouseholdMemberCount(EmptiedHousehold));
+            int households = pop.HouseholdCount;
+            Assert.True(pop.HouseholdMemberCount(EmptiedHousehold) > 0);
+            EmptyHousehold(sim, EmptiedHousehold, 1);
             StepDays(sim, 1);
             Assert.Equal(0, pop.HouseholdMemberCount(EmptiedHousehold));
             // 家户仍然存在（不删除、不重新编号），总数不变
-            Assert.Equal(7, pop.HouseholdCount);
+            Assert.Equal(households, pop.HouseholdCount);
             AssertMembershipInvariant(pop);
         }
 
@@ -74,6 +90,8 @@ namespace Colony.Tests
         {
             Simulation uninterrupted = SettlementFactory.Create(content, Seed, 4);
             Simulation first = SettlementFactory.Create(content, Seed, 4);
+            EmptyHousehold(uninterrupted, EmptiedHousehold, 1);
+            EmptyHousehold(first, EmptiedHousehold, 1);
             StepDays(uninterrupted, 200);
             StepDays(first, 200);
             Assert.Equal(0, first.Oracle.Get<PopulationOracleView>().HouseholdMemberCount(EmptiedHousehold));

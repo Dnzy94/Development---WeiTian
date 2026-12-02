@@ -344,6 +344,26 @@ namespace Colony.Core.Population
             RebuildMembers();
         }
 
+        /// <summary>
+        /// K2.1（DD-012）：开局家户重组。只改变"人 → 家户"，家户数不变；每个已出生的人必须分到 1..HouseholdCount，每个家户至少 1 人。
+        /// 只能在开局（没有任何人出生或死亡之前）由初始家庭生成调用。internal。
+        /// </summary>
+        internal void RecomposeInitialHouseholds(int[] householdOf)
+        {
+            if (householdOf == null || householdOf.Length != _count) throw new ArgumentException("家户分配的长度不对");
+            int[] size = new int[_householdCount + 1];
+            for (int i = 0; i < _born; i++)
+            {
+                int h = householdOf[i];
+                if (_alive[i] != 1) throw new InvalidOperationException("开局家户重组时不能有已死亡的人");
+                if (h < 1 || h > _householdCount) throw new ArgumentException("人 " + (i + 1) + " 的家户非法: " + h);
+                size[h]++;
+            }
+            for (int h = 1; h <= _householdCount; h++) if (size[h] == 0) throw new ArgumentException("家户 " + h + " 没有成员");
+            for (int i = 0; i < _born; i++) _household[i] = householdOf[i];
+            RebuildMembers();
+        }
+
         /// <summary>按每个已出生者的家户重建成员表（人 ID 升序）。</summary>
         private void RebuildMembers()
         {

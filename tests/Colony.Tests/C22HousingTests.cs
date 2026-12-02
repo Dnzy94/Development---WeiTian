@@ -99,16 +99,19 @@ namespace Colony.Tests
         [Fact]
         public void HousingDoesNotChangeTheSimulation_PopulationIsIdenticalWithAnyCapacity()
         {
-            // 容量只是状态：把开局住宅容量改成 1（所有家户超员）也不改变出生、死亡与家户成员
+            // 容量只是状态：改变住宅容量不改变出生、死亡与家户成员
             string dir = Path.Combine(Path.GetTempPath(), "weitian-c22-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try
             {
                 foreach (string f in Directory.GetFiles(Content)) File.Copy(f, Path.Combine(dir, Path.GetFileName(f)));
                 string p = Path.Combine(dir, "construction.json");
-                File.WriteAllText(p, File.ReadAllText(p).Replace("\"initial_home_capacity\": 6", "\"initial_home_capacity\": 1"));
+                // K2.1 起开局住宅容量也决定开局家户重组（DD-012），所以这里改变建成住宅（草棚）的容量：只改住房状态，不改模拟
+                string json = File.ReadAllText(p);
+                int at = json.IndexOf("\"housing_capacity\": 4");
+                Assert.True(at > 0);
+                File.WriteAllText(p, json.Substring(0, at) + "\"housing_capacity\": 1" + json.Substring(at + "\"housing_capacity\": 4".Length));
                 GameSession a = NewSession(7), b = NewSession(7, dir);
-                Assert.True(Housing(b).OvercrowdedHouseholds > 0);
                 a.StepDays(720); b.StepDays(720);
                 Assert.Equal(Pop(a).Digest(), Pop(b).Digest());
                 Assert.Equal(Pop(a).HouseholdCount, Pop(b).HouseholdCount);
