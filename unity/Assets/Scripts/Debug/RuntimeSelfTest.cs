@@ -909,6 +909,32 @@ namespace Weitian.Unity
             Check("C2 save/load keeps all construction state", loaded.StateHash() == before && same, cp.SiteCount + " sites  StateHash " + before.ToString("X16"));
             _log.Append("      C2 StateHash ").Append(before.ToString("X16")).Append(" at tick ").Append(Tick).Append('\n');
             Check("C2 UI did not change Core (same commands, direct stepping)", _c2Mirror.StateHash() == Hash, "tick " + Tick + "  " + Hash.ToString("X16"));
+
+            // C2.1：建造面板与提示框不重叠（正常窗口与窄窗口），同时显示时截图
+            yield return C2LayoutCheck(hud, build, "1920x1080", "-c2-panel-toasts.png");
+            Screen.SetResolution(1024, 700, FullScreenMode.Windowed);
+            for (int f = 0; f < 10; f++) yield return null;
+            yield return C2LayoutCheck(hud, build, Screen.width + "x" + Screen.height, "-c2-panel-toasts-narrow.png");
+            Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+            for (int f = 0; f < 10; f++) yield return null;
+        }
+
+        private IEnumerator C2LayoutCheck(PlayerHud hud, ConstructionController build, string label, string shot)
+        {
+            if (!build.IsOpen) build.SelectBuilding(0);
+            build.StopPlacing();
+            hud.PressKey("F5");   // 产生一条提示（快速存档不改模拟）
+            hud.PressKey("F5");
+            yield return null;
+            yield return null;
+            yield return null;
+            Rect panel = ConstructionController.PanelRect;
+            bool overlap = false;
+            foreach (Rect t in hud.FeedbackRects) if (t.Overlaps(panel)) overlap = true;
+            Check("C2.1 build panel and notices do not overlap (" + label + ")", hud.FeedbackRects.Count > 0 && panel.width > 0 && !overlap,
+                hud.FeedbackRects.Count + " notices, panel " + panel.xMin.ToString("0") + "-" + panel.xMax.ToString("0") + " x " + panel.yMin.ToString("0") + "-" + panel.yMax.ToString("0"));
+            ScreenCapture.CaptureScreenshot(Path.ChangeExtension(_logPath, null) + shot);
+            yield return new WaitForSecondsRealtime(0.5f);
         }
 
         private bool IsRiverLot(int lx, int ly)

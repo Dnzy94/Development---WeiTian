@@ -269,6 +269,29 @@ namespace Colony.Core.Agriculture
             return placed;
         }
 
+        /// <summary>
+        /// C2.1：优先放回指定容器的入库（例如取消工地时把材料退回原仓库）。指定容器接受该资源且有空位时先放进去，
+        /// 放不下（或不接受、编号非法）的部分按 Produce(kind, amount, cause, originCell) 的就近规则继续入库。
+        /// </summary>
+        public long ProduceInto(int container, int kind, long amount, int cause, int originCell)
+        {
+            Check(kind);
+            if (amount < 0) throw new ArgumentOutOfRangeException("amount");
+            if (!FlowCause.IsIn(cause)) throw new ArgumentOutOfRangeException("cause");
+            if (_p == null || container < 0 || container >= _containers || !_p.Accepts(container, kind)) return Produce(kind, amount, cause, originCell);
+            long room = MaxStock - _stock[kind];
+            long want = amount < room ? amount : room;
+            long space = _p.Capacity[container] - ContainerUsedRaw(container);
+            long first = space <= 0 ? 0 : (want < space ? want : space);
+            _cstock[container * _kinds + kind] += first;
+            long placed = first + Place(kind, want - first, originCell);
+            _stock[kind] += placed;
+            _produced[kind] += placed;
+            AddFlow(kind, cause, placed);
+            AddFlow(kind, FlowCause.Overflow, amount - placed);
+            return placed;
+        }
+
         /// <summary>按容器编号顺序入库，返回放进去的量。</summary>
         private long Place(int kind, long want, int originCell)
         {

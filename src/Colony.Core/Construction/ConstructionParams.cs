@@ -71,8 +71,6 @@ namespace Colony.Core.Construction
         // ---------- 网格与规则 ----------
         public int EdgeReserveCells = 1;
         public int BridgeMaxSpan = 12;
-        public int CancelRefundPermille = 750;
-        public int SlopeWarningExtraWorkPermille = 200;
 
         // ---------- 施工劳动力 ----------
         public int DefaultQuota = 4;
@@ -118,12 +116,11 @@ namespace Colony.Core.Construction
             return stage == Stages - 1 ? total - per * (Stages - 1) : per;
         }
 
-        /// <summary>某阶段的施工量（千分人日）；坡度警告档 + SlopeWarningExtraWorkPermille。</summary>
-        public long StageWork(int def, int stage, bool slopeWarning)
+        /// <summary>某阶段的施工量（千分人日）。C2.1：坡度警告档不增加施工量（只提示，DD-006）。</summary>
+        public long StageWork(int def, int stage)
         {
             CheckDef(def);
             long total = (long)WorkDays[def] * 1000;
-            if (slopeWarning) total = total * (1000 + SlopeWarningExtraWorkPermille) / 1000;
             long per = total / Stages;
             return stage == Stages - 1 ? total - per * (Stages - 1) : per;
         }
@@ -132,8 +129,6 @@ namespace Colony.Core.Construction
         {
             Range(EdgeReserveCells, 0, 8, "grid.edge_reserve_cells");
             Range(BridgeMaxSpan, 1, 64, "grid.bridge_max_span");
-            Range(CancelRefundPermille, 0, 1000, "rules.cancel_refund_permille");
-            Range(SlopeWarningExtraWorkPermille, 0, 5000, "rules.slope_warning_extra_work_permille");
             Range(DefaultQuota, 0, 64, "labour.default_quota");
             Range(DefaultPriority, 1, 100, "labour.default_priority");
             Range(CarryPerTrip, 1, 1000, "labour.carry_per_trip");
@@ -188,8 +183,6 @@ namespace Colony.Core.Construction
             int v;
             v = EdgeReserveCells; h.Serialize(ref v);
             v = BridgeMaxSpan; h.Serialize(ref v);
-            v = CancelRefundPermille; h.Serialize(ref v);
-            v = SlopeWarningExtraWorkPermille; h.Serialize(ref v);
             v = DefaultQuota; h.Serialize(ref v);
             v = DefaultPriority; h.Serialize(ref v);
             v = CarryPerTrip; h.Serialize(ref v);

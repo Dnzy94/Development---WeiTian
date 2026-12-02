@@ -6,7 +6,8 @@ namespace Colony.IO
 {
     /// <summary>
     /// 建造参数文件（content/construction.json，C2 / ADR-0048）的读取与登记。全部是游戏设计参数：
-    /// 坡度阈值（PM 批准，DD-002 / 第 7.6、8.2 节）与取消返还（75%）、人数上限（小 3 / 中 4 / 大 6）按 PM 决定；
+    /// 坡度阈值（PM 批准，DD-002 / 第 7.6、8.2 节）、人数上限（小 3 / 中 4 / 大 6）按 PM 决定；取消返还 100%、
+    /// 坡度警告不加施工量（C2.1，DD-006）是规则，不是参数；
     /// 材料、施工量、递减比例、搬运量等是暂定值（PARAMETER_CALIBRATION）。
     /// 建筑定义按编号 b0、b1……排列，编号就是 PlaceBuildingCommand.DefId；名字只在界面里（Colony.Runtime.ConstructionView）。
     /// </summary>
@@ -24,8 +25,6 @@ namespace Colony.IO
             List<string> p = new List<string>();
             p.Add("construction.grid.edge_reserve_cells");
             p.Add("construction.grid.bridge_max_span");
-            p.Add("construction.rules.cancel_refund_permille");
-            p.Add("construction.rules.slope_warning_extra_work_permille");
             p.Add("construction.labour.default_quota");
             p.Add("construction.labour.default_priority");
             p.Add("construction.labour.carry_per_trip");
@@ -58,8 +57,6 @@ namespace Colony.IO
             ConstructionParams p = new ConstructionParams();
             p.EdgeReserveCells = G(root, "grid", "edge_reserve_cells");
             p.BridgeMaxSpan = G(root, "grid", "bridge_max_span");
-            p.CancelRefundPermille = G(root, "rules", "cancel_refund_permille");
-            p.SlopeWarningExtraWorkPermille = G(root, "rules", "slope_warning_extra_work_permille");
             p.DefaultQuota = G(root, "labour", "default_quota");
             p.DefaultPriority = G(root, "labour", "default_priority");
             p.CarryPerTrip = G(root, "labour", "carry_per_trip");

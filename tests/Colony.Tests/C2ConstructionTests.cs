@@ -85,7 +85,6 @@ namespace Colony.Tests
             // 坡度（PM 批准，毫米）：小 1.0/1.5、中 0.75/1.2、大 0.5/0.9、资源 1.5/2.5、道路 0.25/0.5
             Assert.Equal(new[] { 1000, 750, 500, 1500, 250 }, p.SlopeNormalMm);
             Assert.Equal(new[] { 1500, 1200, 900, 2500, 500 }, p.SlopeMaxMm);
-            Assert.Equal(750, p.CancelRefundPermille);
             // 人数上限按尺寸：小（≤ 2 × 3）3、中（3 × 3 – 3 × 4）4、大（≥ 4 × 4）6
             for (int d = 0; d < p.DefCount; d++)
             {
@@ -570,13 +569,48 @@ namespace Colony.Tests
         }
 
         [Fact]
-        public void SlopeWarning_AddsFoundationWork()
+        public void SlopeWarning_DoesNotChangeConstructionWork()
         {
+            // C2.1（DD-006）：Warning 只提示地形不理想，施工量与施工天数与 Valid 相同
             ConstructionParams p = ConstructionParamFile.Read(System.IO.Path.Combine(Content, "construction.json"));
-            long plain = 0, steep = 0;
-            for (int st = 0; st < ConstructionParams.Stages; st++) { plain += p.StageWork(Hut, st, false); steep += p.StageWork(Hut, st, true); }
-            Assert.Equal(20000, plain);
-            Assert.Equal(24000, steep); // + 20% 平整地基
+            long total = 0;
+            for (int st = 0; st < ConstructionParams.Stages; st++) total += p.StageWork(Hut, st);
+            Assert.Equal(20000, total);
+            for (ulong seed = 1; seed <= 6; seed++)
+            {
+                GameSession s = NewSession(seed);
+                ConstructionModel m = Model(s);
+                int wx = -1, wy = -1;
+                for (int y = 0; y < m.LotsHigh && wx < 0; y++)
+                    for (int x = 0; x < m.LotsWide && wx < 0; x++)
+                    {
+                        PlacementResult r = m.CheckBuilding(Hut, x, y, 0);
+                        if (r.IsValid && r.Warnings == PlacementWarning.SlopeWarning) { wx = x; wy = y; }
+                    }
+                if (wx < 0) continue;
+                int vx, vy;
+                Assert.True(Find(m, Hut, PlacementStatus.Valid, out vx, out vy));
+                ResourceModel res = Resources(s);
+                res.Produce(ResourceKind.Timber, 100000, FlowCause.InOther);
+                res.Produce(ResourceKind.Fiber, 100000, FlowCause.InOther);
+                int steep = m.PlaceBuilding(Hut, wx, wy, 0, 0);
+                int flat = m.PlaceBuilding(Hut, vx, vy, 0, 0);
+                Assert.True(steep > 0 && flat > 0);
+                Assert.True(m.SiteSlopeWarning(steep));
+                Assert.False(m.SiteSlopeWarning(flat));
+                Assert.Equal(m.SiteStageWork(flat), m.SiteStageWork(steep));
+                int[] doneDay = new int[3];
+                for (int d = 1; d <= 60 && (doneDay[1] == 0 || doneDay[2] == 0); d++)
+                {
+                    m.Day(res, new[] { 1, 2, 3, 4, 5, 6 }, d); // 每个工地 3 人
+                    if (doneDay[1] == 0 && m.SiteState(steep) == ConstructionState.Complete) doneDay[1] = d;
+                    if (doneDay[2] == 0 && m.SiteState(flat) == ConstructionState.Complete) doneDay[2] = d;
+                }
+                Assert.True(doneDay[1] > 0 && doneDay[2] > 0);
+                Assert.Equal(doneDay[2], doneDay[1]);
+                return;
+            }
+            Assert.Fail("6 个种子里找不到只有坡度警告的草棚位置");
         }
 
         [Fact]
@@ -607,26 +641,117 @@ namespace Colony.Tests
             Assert.True(m.SiteCrew(site) > 0);
         }
 
+        private static long[] ContainerSnapshot(ResourceModel res, int kind)
+        {
+            long[] a = new long[res.ContainerCount];
+            for (int c = 0; c < a.Length; c++) a[c] = res.ContainerStock(c, kind);
+            return a;
+        }
+
         [Fact]
-        public void Cancel_RefundsSeventyFivePercentOfUnusedMaterials_AndFreesTheLots()
+        public void Cancel_BeforeAnyDelivery_LeavesStorageUntouched()
         {
             GameSession s = NewSession();
             ConstructionModel m = Model(s);
             ResourceModel res = Resources(s);
             res.Produce(ResourceKind.Timber, 100000, FlowCause.InOther);
+            long[] before = ContainerSnapshot(res, ResourceKind.Timber);
+            int site = PlaceNear(m, Woodshed);
+            m.Day(res, new int[0], 1); // 没有施工者：还没取料
+            Assert.Equal(0, m.SiteDelivered(site, 0));
+            Assert.True(m.Cancel(site, res));
+            Assert.Equal(before, ContainerSnapshot(res, ResourceKind.Timber));
+            Assert.Equal(0, m.Refunded);
+        }
+
+        [Fact]
+        public void Cancel_DeliveredButUnused_ReturnsAllOfIt_ToTheOriginalStore_AndFreesTheLots()
+        {
+            GameSession s = NewSession();
+            ConstructionModel m = Model(s);
+            ResourceModel res = Resources(s);
+            res.Produce(ResourceKind.Timber, 100000, FlowCause.InOther);
+            long[] before = ContainerSnapshot(res, ResourceKind.Timber);
+            long stock0 = res.Stock(ResourceKind.Timber);
             int site = PlaceNear(m, Woodshed);
             int x = m.SiteX(site), y = m.SiteY(site);
             m.Day(res, new[] { 1, 2, 3 }, 1);
             long delivered = m.SiteDelivered(site, 0);
             Assert.True(delivered > 0);
-            long before = res.Stock(ResourceKind.Timber);
+            Assert.True(m.SiteSource(site, 0) >= 0);
+            Assert.Equal(stock0 - delivered, res.Stock(ResourceKind.Timber)); // 送到即扣除
             Assert.True(m.Cancel(site, res));
             Assert.Equal(ConstructionState.Cancelled, m.SiteState(site));
-            Assert.Equal(before + delivered * 750 / 1000, res.Stock(ResourceKind.Timber));
+            Assert.Equal(stock0, res.Stock(ResourceKind.Timber));             // 100%，没有损耗
+            Assert.Equal(before, ContainerSnapshot(res, ResourceKind.Timber)); // 回到原仓库
+            Assert.Equal(delivered, m.Refunded);
             Assert.Equal(0, m.Occupant(x, y));
             Assert.True(m.CheckBuilding(Woodshed, x, y, 0).IsValid);
             Assert.False(m.Cancel(site, res)); // 已取消
             Assert.False(m.SetPaused(site, true));
+        }
+
+        [Fact]
+        public void Cancel_AfterAStageIsBuilt_ReturnsOnlyTheUnusedMaterials()
+        {
+            GameSession s = NewSession();
+            ConstructionModel m = Model(s);
+            ResourceModel res = Resources(s);
+            res.Produce(ResourceKind.Timber, 100000, FlowCause.InOther);
+            long stock0 = res.Stock(ResourceKind.Timber);
+            int site = PlaceNear(m, Woodshed); // 木材 15：每阶段 5
+            int day = 1;
+            while (m.SiteStage(site) < 1 && day < 50) m.Day(res, new[] { 1, 2, 3 }, day++);
+            Assert.Equal(1, m.SiteStage(site));
+            long used = m.Parameters.StageMaterial(Woodshed, 0, 0);
+            Assert.Equal(5000, used);
+            Assert.Equal(used, m.ConsumedMaterials);
+            m.Day(res, new[] { 1, 2, 3 }, day++); // 第二阶段的料送到
+            long second = m.SiteDelivered(site, 0);
+            Assert.True(second > 0);
+            Assert.True(m.Cancel(site, res));
+            Assert.Equal(second, m.Refunded);
+            Assert.Equal(stock0 - used, res.Stock(ResourceKind.Timber)); // 只少了第一阶段用掉的料
+        }
+
+        [Fact]
+        public void Cancel_AfterSaveLoad_ReturnsTheSameMaterials()
+        {
+            GameSession a = NewSession();
+            ConstructionModel ma = Model(a);
+            a.Simulation.Enqueue(new SetQuotaCommand(Job.Textile, 0));
+            a.Simulation.Enqueue(new SetQuotaCommand(Job.Crafting, 0));
+            int x, y;
+            if (!Find(ma, Hut, PlacementStatus.Valid, out x, out y)) Assert.True(Find(ma, Hut, PlacementStatus.Warning, out x, out y));
+            a.Simulation.Enqueue(new PlaceBuildingCommand(Hut, x, y, 0));
+            long delivered = 0;
+            for (int d = 0; d < 30 && delivered == 0; d++)
+            {
+                a.StepDays(1);
+                for (int mat = 0; mat < BuildMaterial.Count; mat++) delivered += ma.SiteDelivered(1, mat);
+            }
+            Assert.True(delivered > 0, "工地收到了材料");
+            GameSession b = NewSession();
+            b.Load(a.Save());
+            ConstructionModel mb = Model(b);
+            for (int mat = 0; mat < BuildMaterial.Count; mat++)
+            {
+                Assert.Equal(ma.SiteDelivered(1, mat), mb.SiteDelivered(1, mat));
+                Assert.Equal(ma.SiteSource(1, mat), mb.SiteSource(1, mat));
+            }
+            long timberA = Resources(a).Stock(ResourceKind.Timber), timberB = Resources(b).Stock(ResourceKind.Timber);
+            long onSite = ma.SiteDelivered(1, 0);
+            a.Simulation.Enqueue(new CancelSiteCommand(1));
+            b.Simulation.Enqueue(new CancelSiteCommand(1));
+            a.StepTicks(1);
+            b.StepTicks(1);
+            Assert.Equal(ConstructionState.Cancelled, ma.SiteState(1));
+            Assert.Equal(ConstructionState.Cancelled, mb.SiteState(1));
+            Assert.Equal(ma.Refunded, mb.Refunded);
+            Assert.True(ma.Refunded >= onSite);
+            Assert.Equal(a.StateHash(), b.StateHash());
+            Assert.Equal(Resources(a).Stock(ResourceKind.Timber), Resources(b).Stock(ResourceKind.Timber));
+            Assert.Equal(timberA, timberB);
         }
 
         [Fact]
@@ -692,6 +817,45 @@ namespace Colony.Tests
             Assert.Equal(0, builders);
         }
 
+        [Theory]
+        [InlineData("normal", 12345UL)]
+        [InlineData("normal", 1UL)]
+        [InlineData("easy", 1UL)]
+        [InlineData("hard", 1UL)]
+        public void StartGame_CanBuildRightAway_WithoutChangingAnyJobTarget(string preset, ulong seed)
+        {
+            // C2.1（DD-007）：开局直接规划建设：不改岗位目标，放一座柴棚，3 天内有施工者，并能建完
+            GameSession s = new GameSession(Content, seed, preset);
+            ConstructionModel m = Model(s);
+            Colony.Core.Population.PopulationOracleView pop = s.Simulation.Oracle.Get<Colony.Core.Population.PopulationOracleView>();
+            int x, y;
+            if (!Find(m, Woodshed, PlacementStatus.Valid, out x, out y)) Assert.True(Find(m, Woodshed, PlacementStatus.Warning, out x, out y));
+            s.Simulation.Enqueue(new PlaceBuildingCommand(Woodshed, x, y, 0));
+            int firstBuilderDay = -1;
+            for (int d = 1; d <= 60 && (m.SiteCount == 0 || m.SiteState(1) != ConstructionState.Complete); d++)
+            {
+                s.StepDays(1);
+                for (int id = 1; id <= pop.PersonCount && firstBuilderDay < 0; id++) if (pop.IsAlive(id) && pop.JobOf(id) == Job.Construction) firstBuilderDay = d;
+            }
+            Assert.InRange(firstBuilderDay, 1, 3);
+            Assert.Equal(ConstructionState.Complete, m.SiteState(1));
+        }
+
+        [Fact]
+        public void StageChange_DoesNotReleaseBuilders_WhenTheNextBatchIsInStorage()
+        {
+            // C2.1：阶段完成当天直接进入下一批运料（仓库有料），工地需求不掉到 0
+            GameSession s = NewSession();
+            ConstructionModel m = Model(s);
+            ResourceModel res = Resources(s);
+            res.Produce(ResourceKind.Timber, 100000, FlowCause.InOther);
+            int site = PlaceNear(m, Woodshed);
+            for (int d = 1; d < 40 && m.SiteStage(site) < 1; d++) m.Day(res, new[] { 1, 2, 3 }, d);
+            Assert.Equal(1, m.SiteStage(site));
+            Assert.Equal(ConstructionState.DeliveringMaterials, m.SiteState(site));
+            Assert.Equal(3, m.Demand());
+        }
+
         [Fact]
         public void BuildersDoNotTeach_AndConstructionQuotaCommandsWork()
         {
@@ -720,9 +884,9 @@ namespace Colony.Tests
             s.Simulation.Enqueue(new PlaceBuildingCommand(Hut, x, y, 1));
             int rx, ry;
             if (FindRoadSpot(m, out rx, out ry)) s.Simulation.Enqueue(new PlaceRoadCommand(rx, ry, rx + 4, ry));
-            s.StepDays(6);
-            s.Simulation.Enqueue(new SetSitePausedCommand(2, true));
-            s.StepDays(4);
+            s.StepDays(2);
+            s.Simulation.Enqueue(new SetSitePausedCommand(2, true)); // 草棚还在施工流程里时暂停
+            s.StepDays(8);
             return s;
         }
 
@@ -782,7 +946,7 @@ namespace Colony.Tests
             GameSession a = NewSession();
             byte[] save = a.Save();
             ConstructionParams p = ConstructionParamFile.Read(System.IO.Path.Combine(Content, "construction.json"));
-            p.CancelRefundPermille = 500;
+            p.CarryPerTrip = 5;
             Assert.NotEqual(Model(a).Parameters.Fingerprint(), p.Fingerprint());
         }
     }

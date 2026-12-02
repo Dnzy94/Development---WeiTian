@@ -49,6 +49,7 @@ namespace Colony.Core.Construction
         private int[] _stage = new int[0];
         private long[] _work = new long[0];
         private long[] _delivered = new long[0];
+        private int[] _source = new int[0]; // 本阶段每种材料的来源仓库（容器编号；-1 = 还没取过），取消时优先退回这里
         private int[] _placedDay = new int[0];
         private int[] _doneDay = new int[0];
         private int[] _slopeWarn = new int[0];
@@ -376,7 +377,7 @@ namespace Colony.Core.Construction
             _pausedFrom[i] = ConstructionState.Planned;
             _stage[i] = 0;
             _work[i] = 0;
-            for (int m = 0; m < BuildMaterial.Count; m++) _delivered[i * BuildMaterial.Count + m] = 0;
+            for (int m = 0; m < BuildMaterial.Count; m++) { _delivered[i * BuildMaterial.Count + m] = 0; _source[i * BuildMaterial.Count + m] = -1; }
             _placedDay[i] = day;
             _doneDay[i] = -1;
             _slopeWarn[i] = slopeWarning ? 1 : 0;
@@ -401,6 +402,7 @@ namespace Colony.Core.Construction
             Array.Resize(ref _stage, size);
             Array.Resize(ref _work, size);
             Array.Resize(ref _delivered, size * BuildMaterial.Count);
+            Array.Resize(ref _source, size * BuildMaterial.Count);
             Array.Resize(ref _placedDay, size);
             Array.Resize(ref _doneDay, size);
             Array.Resize(ref _slopeWarn, size);
@@ -436,8 +438,9 @@ namespace Colony.Core.Construction
         }
 
         /// <summary>
-        /// 取消：已运到工地、本阶段还没用掉的材料按 CancelRefundPermille 退回最近的仓库（D-16，75%）；释放占地。
-        /// 已完成阶段的材料已经用掉，不退。已完成、已取消的工地不能取消（拆除不在 C2 范围）。
+        /// 取消（C2.1，DD-006）：已从仓库取出、本阶段还没用掉的材料（运到工地即取出）**100% 退回**，优先退回原仓库，
+        /// 原仓库放不下 / 不接受时按现有的就近容器规则入库；没有损耗。还在仓库里的材料本来就没动。
+        /// 已完成阶段的材料已经用掉，不退。已完成、已取消的工地不能取消（拆除不在 C2 范围）。释放占地。
         /// </summary>
         public bool Cancel(int site, ResourceModel resources)
         {
@@ -448,10 +451,10 @@ namespace Colony.Core.Construction
             int cell = SiteCell(site);
             for (int m = 0; m < BuildMaterial.Count; m++)
             {
-                long have = _delivered[i * BuildMaterial.Count + m];
-                long back = have * _p.CancelRefundPermille / 1000;
-                if (back > 0) _refunded += resources.Produce(BuildMaterial.KindOf(m), back, FlowCause.InOther, cell);
+                long back = _delivered[i * BuildMaterial.Count + m];
+                if (back > 0) _refunded += resources.ProduceInto(_source[i * BuildMaterial.Count + m], BuildMaterial.KindOf(m), back, FlowCause.InOther, cell);
                 _delivered[i * BuildMaterial.Count + m] = 0;
+                _source[i * BuildMaterial.Count + m] = -1;
             }
             _state[i] = ConstructionState.Cancelled;
             _crew[i] = 0;
@@ -503,12 +506,13 @@ namespace Colony.Core.Construction
                 long add = 0;
                 for (int k = 0; k < crew; k++) add += _p.CrewPermille[k];
                 _work[i] += add;
-                long need = _p.StageWork(def, _stage[i], _slopeWarn[i] != 0);
+                long need = _p.StageWork(def, _stage[i]); // C2.1：坡度警告不增加施工量
                 if (_work[i] < need) continue;
                 for (int m = 0; m < BuildMaterial.Count; m++)
                 {
                     _consumed += _delivered[i * BuildMaterial.Count + m];
                     _delivered[i * BuildMaterial.Count + m] = 0;
+                    _source[i * BuildMaterial.Count + m] = -1;
                 }
                 _work[i] = 0;
                 _stage[i]++;
@@ -521,7 +525,9 @@ namespace Colony.Core.Construction
                 }
                 else
                 {
-                    _state[i] = ConstructionState.WaitingForMaterials;
+                    // C2.1：下一阶段立即评估（仓库有料就直接进入运料），不让工地在阶段之间"假等料"一天：
+                    // 否则当天的施工需求变成 0，施工者被劳动力系统释放、被其他岗位吸收，下一天就没人了
+                    _state[i] = Evaluate(i, resources);
                 }
             }
         }
@@ -582,11 +588,34 @@ namespace Colony.Core.Construction
                 long missing = Missing(i, m);
                 if (missing <= 0) continue;
                 long want = missing < capacity ? missing : capacity;
-                long got = resources.TakeUpTo(BuildMaterial.KindOf(m), want, FlowCause.OutOther, false, cell);
+                int kind = BuildMaterial.KindOf(m);
+                int from = BiggestSource(resources, kind, want, cell);
+                long got = resources.TakeUpTo(kind, want, FlowCause.OutOther, false, cell);
+                if (got > 0 && _source[i * BuildMaterial.Count + m] < 0) _source[i * BuildMaterial.Count + m] = from;
                 _delivered[i * BuildMaterial.Count + m] += got;
                 capacity -= got;
             }
         }
+
+        /// <summary>按出库的就近顺序模拟取 want 的料：返回取得最多的容器编号（同量取先取的）；没有容器信息为 -1。</summary>
+        private static int BiggestSource(ResourceModel resources, int kind, long want, int cell)
+        {
+            if (!resources.HasContainers) return -1;
+            int[] order = resources.LocationOrder(cell);
+            int best = -1;
+            long bestTake = 0, left = want;
+            for (int o = 0; o < resources.ContainerCount && left > 0; o++)
+            {
+                int c = order == null ? o : order[o];
+                long have = resources.ContainerStock(c, kind);
+                long take = left < have ? left : have;
+                if (take > bestTake) { best = c; bestTake = take; }
+                left -= take;
+            }
+            return best;
+        }
+
+        public int SiteSource(int site, int material) { CheckSite(site); return _source[(site - 1) * BuildMaterial.Count + material]; }
 
         /// <summary>离工地最近、有这种资源的仓库的格子距离；没有容器位置信息时为 0。</summary>
         private int SourceDistance(int kind, int cell, ResourceModel resources)
@@ -658,7 +687,7 @@ namespace Colony.Core.Construction
             CheckSite(site);
             int i = site - 1;
             int stage = _stage[i] >= ConstructionParams.Stages ? ConstructionParams.Stages - 1 : _stage[i];
-            return _p.StageWork(_def[i], stage, _slopeWarn[i] != 0);
+            return _p.StageWork(_def[i], stage);
         }
 
         /// <summary>本阶段需要的材料（千分单位）。</summary>
@@ -722,6 +751,7 @@ namespace Colony.Core.Construction
             int[] stage = reading ? new int[count] : _stage;
             long[] work = reading ? new long[count] : _work;
             long[] delivered = reading ? new long[count * BuildMaterial.Count] : _delivered;
+            int[] source = reading ? new int[count * BuildMaterial.Count] : _source;
             int[] placed = reading ? new int[count] : _placedDay;
             int[] done = reading ? new int[count] : _doneDay;
             int[] slope = reading ? new int[count] : _slopeWarn;
@@ -737,7 +767,7 @@ namespace Colony.Core.Construction
                 s.Serialize(ref pausedFrom[i]);
                 s.Serialize(ref stage[i]);
                 s.Serialize(ref work[i]);
-                for (int m = 0; m < BuildMaterial.Count; m++) s.Serialize(ref delivered[i * BuildMaterial.Count + m]);
+                for (int m = 0; m < BuildMaterial.Count; m++) { s.Serialize(ref delivered[i * BuildMaterial.Count + m]); s.Serialize(ref source[i * BuildMaterial.Count + m]); }
                 s.Serialize(ref placed[i]);
                 s.Serialize(ref done[i]);
                 s.Serialize(ref slope[i]);
@@ -763,7 +793,8 @@ namespace Colony.Core.Construction
                 if (!ConstructionState.IsOpen(pausedFrom[i])) throw new InvalidDataException("工地 " + (i + 1) + " 的暂停前状态非法");
                 if (stage[i] < 0 || stage[i] > ConstructionParams.Stages) throw new InvalidDataException("工地 " + (i + 1) + " 的阶段非法");
                 if (work[i] < 0 || crew[i] < 0 || crew[i] > ConstructionParams.MaxCrew) throw new InvalidDataException("工地 " + (i + 1) + " 的施工量或人数非法");
-                for (int m = 0; m < BuildMaterial.Count; m++) if (delivered[i * BuildMaterial.Count + m] < 0) throw new InvalidDataException("工地 " + (i + 1) + " 的材料非法");
+                for (int m = 0; m < BuildMaterial.Count; m++)
+                    if (delivered[i * BuildMaterial.Count + m] < 0 || source[i * BuildMaterial.Count + m] < -1 || source[i * BuildMaterial.Count + m] >= 64) throw new InvalidDataException("工地 " + (i + 1) + " 的材料非法");
                 if (!ConstructionState.Occupies(state[i])) continue;
                 int w, h;
                 Footprint(_p, def[i], rot[i], out w, out h);
@@ -788,6 +819,7 @@ namespace Colony.Core.Construction
             _stage = stage;
             _work = work;
             _delivered = delivered;
+            _source = source;
             _placedDay = placed;
             _doneDay = done;
             _slopeWarn = slope;

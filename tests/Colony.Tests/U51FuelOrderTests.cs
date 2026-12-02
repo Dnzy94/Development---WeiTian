@@ -39,13 +39,23 @@ namespace Colony.Tests
         [Fact]
         public void OrderFuel_ProducesMoreFuelThanAControl()
         {
-            GameSession a = new GameSession(Content, 7, "hard");
-            GameSession b = new GameSession(Content, 7, "hard");
-            new ManagementController(b).OrderFuel(ManagementController.FuelOrderBatches);
-            a.StepDays(60); b.StepDays(60);
-            Assert.True(Shop(b).BatchesDone(Craft.BurnFuel) > Shop(a).BatchesDone(Craft.BurnFuel));
-            StorageOracleView sa = a.Simulation.Oracle.Get<StorageOracleView>(), sb = b.Simulation.Oracle.Get<StorageOracleView>();
-            Assert.True(sb.Produced(ResourceKind.Fuel) > sa.Produced(ResourceKind.Fuel));
+            // C2.1（DD-007）：Hard 农业目标 8 → 7 后，林业烧柴本来就接近上限，订单的增量很小（约 +1%），
+            // 单个种子可能持平（种子 7：73 / 73），所以看 5 个种子的合计
+            int batchesA = 0, batchesB = 0;
+            long fuelA = 0, fuelB = 0;
+            for (ulong seed = 1; seed <= 5; seed++)
+            {
+                GameSession a = new GameSession(Content, seed, "hard");
+                GameSession b = new GameSession(Content, seed, "hard");
+                new ManagementController(b).OrderFuel(ManagementController.FuelOrderBatches);
+                a.StepDays(60); b.StepDays(60);
+                batchesA += Shop(a).BatchesDone(Craft.BurnFuel);
+                batchesB += Shop(b).BatchesDone(Craft.BurnFuel);
+                fuelA += a.Simulation.Oracle.Get<StorageOracleView>().Produced(ResourceKind.Fuel);
+                fuelB += b.Simulation.Oracle.Get<StorageOracleView>().Produced(ResourceKind.Fuel);
+            }
+            Assert.True(batchesB > batchesA, batchesB + " vs " + batchesA);
+            Assert.True(fuelB > fuelA);
         }
 
         [Theory]

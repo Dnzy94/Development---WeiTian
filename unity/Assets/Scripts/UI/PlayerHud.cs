@@ -640,6 +640,12 @@ namespace Weitian.Unity
         /// <summary>U5.1：按钮回调（真实点击与自检都走这里）。</summary>
         public CommandResult PressOrderFuel() { CommandResult r = _management.OrderFuel(ManagementController.FuelOrderBatches); Feedback(r.Message); return r; }
 
+        /// <summary>C2.1：左侧抽屉的右边界（界面单位；没打开为 0）。建造面板放在它右边。</summary>
+        /// <summary>C2.1：本帧画出的提示框矩形（界面单位，测试用来检查与建造面板不重叠）。</summary>
+        public readonly List<Rect> FeedbackRects = new List<Rect>();
+
+        public float DrawerRight { get { return _drawer == Drawer.None ? 0f : DrawerWidthOf(_drawer) + 8f; } }
+
         private static float DrawerWidthOf(Drawer d) { return d == Drawer.Work ? WorkDrawerWidth : d == Drawer.Events ? EventsDrawerWidth : DrawerWidth; }
 
         private const int MaxEventRows = 60;
@@ -852,9 +858,18 @@ namespace Weitian.Unity
             // 短时反馈（最多 3 条，各约 4.5 秒）：存读档提示与管理命令的提交 / 生效 / 拒绝
             List<string> lines = new List<string>(_feedback);
             if (Time.unscaledTime < _toastUntil) lines.Add(_toast);
+            if (Event.current.type == EventType.Repaint) FeedbackRects.Clear();
             float fy = h - 34f;
             // 放在左侧抽屉右边的空白处（不遮挡抽屉里的按钮）；右侧选中面板在上方，不会重叠
             float left = _drawer == Drawer.None ? 8f : DrawerWidthOf(_drawer) + 20f;
+            // C2.1：避开左下角的建造按钮 / 建造面板：右边放得下就放在它右边，窗口太窄就放到它上方
+            Rect build = ConstructionController.PanelRect;
+            if (build.width > 0f)
+            {
+                float after = build.xMax + 12f;
+                if (w - after - 12f >= 300f) left = Mathf.Max(left, after);
+                else fy = Mathf.Min(fy, build.y - 4f);
+            }
             float fw = Mathf.Min(520f, w - left - 12f);
             float fx = Mathf.Max(left, (w - fw) / 2f);
             for (int i = lines.Count - 1; i >= 0; i--)
@@ -863,6 +878,7 @@ namespace Weitian.Unity
                 float fh = Styles.Center.CalcHeight(c, fw - 20f) + 10f;
                 fy -= fh + 4f;
                 Rect r = Panel(new Rect(fx, fy, fw, fh), Styles.Card);
+                if (Event.current.type == EventType.Repaint) FeedbackRects.Add(r);
                 GUI.Label(r, c, Styles.Center);
             }
         }

@@ -43,6 +43,9 @@ namespace Weitian.Unity
 
         private static ConstructionController _instance;
 
+        /// <summary>C2.1：左下角建造区（按钮 + 打开时的面板）占用的矩形，界面单位（与 PlayerHud 同一缩放）。提示框据此避让。</summary>
+        public static Rect PanelRect { get; private set; }
+
         /// <summary>建造模式打开（或鼠标在建造面板上）时，点选控制器不处理左键。</summary>
         public static bool Blocks(Vector2 guiPoint)
         {
@@ -373,7 +376,9 @@ namespace Weitian.Unity
             // 工地上方的进度标签
             DrawSiteLabels(s);
 
-            if (_open) DrawPanel(w, h);
+            Rect area = toggle;
+            if (_open) { Rect panel = DrawPanel(w, h); area = Rect.MinMaxRect(toggle.xMin, Mathf.Min(toggle.yMin, panel.yMin), Mathf.Max(toggle.xMax, panel.xMax), Mathf.Max(toggle.yMax, panel.yMax)); }
+            PanelRect = area;
 
             // 预览说明（跟随鼠标）
             if (_hasPreview)
@@ -388,14 +393,17 @@ namespace Weitian.Unity
             GUI.matrix = old;
         }
 
-        private void DrawPanel(float w, float h)
+        private Rect DrawPanel(float w, float h)
         {
             List<int> defs = _view.BuildableDefs();
             List<int> sites = _view.OpenSites();
             float pw = 520f;
             int rows = (defs.Count + 1 + 4) / 5;
             float ph = 84f + rows * 30f + 48f + Mathf.Min(6, Mathf.Max(1, sites.Count)) * 26f + 30f;
-            Rect r = new Rect(112f, h - ph - 36f, pw, ph);
+            float left = 112f;
+            if (_hud != null && _hud.DrawerRight > 0f) left = Mathf.Max(left, _hud.DrawerRight + 8f); // C2.1：左侧抽屉打开时放在它右边
+            if (left + pw > w - 8f) left = Mathf.Max(8f, w - pw - 8f);
+            Rect r = new Rect(left, h - ph - 36f, pw, ph);
             _uiRects.Add(r);
             GUI.Box(r, GUIContent.none, _box);
             float x = r.x + 10f, y = r.y + 6f;
@@ -421,7 +429,7 @@ namespace Weitian.Unity
             y += 22f;
             GUI.Label(new Rect(x, y, pw - 20f, 20f), UiText.T("build.sites"), _label);
             y += 22f;
-            if (sites.Count == 0) { GUI.Label(new Rect(x, y, pw - 20f, 22f), UiText.T("build.no_sites"), _small); return; }
+            if (sites.Count == 0) { GUI.Label(new Rect(x, y, pw - 20f, 22f), UiText.T("build.no_sites"), _small); return r; }
             Rect view = new Rect(x, y, pw - 20f, Mathf.Min(6, sites.Count) * 26f);
             _listScroll = GUI.BeginScrollView(view, _listScroll, new Rect(0, 0, view.width - 18f, sites.Count * 26f));
             for (int i = 0; i < sites.Count; i++)
@@ -434,6 +442,7 @@ namespace Weitian.Unity
                 if (Button(new Rect(view.width - 84f, ry, 64f, 22f), UiText.T("build.cancel"), false)) _view.Cancel(site);
             }
             GUI.EndScrollView();
+            return r;
         }
 
         private void DrawSiteLabels(float scale)

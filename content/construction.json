@@ -3,10 +3,6 @@
     "edge_reserve_cells": 1,
     "bridge_max_span": 12
   },
-  "rules": {
-    "cancel_refund_permille": 750,
-    "slope_warning_extra_work_permille": 200
-  },
   "labour": {
     "default_quota": 4,
     "default_priority": 3,
