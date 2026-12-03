@@ -108,6 +108,15 @@ namespace Weitian.Unity
         public int TreeCount { get { return _treeCount; } }
         /// <summary>U8：装饰树棵数（不可点选，只用于显示）。</summary>
         public int DecorTreeCount { get { return _decorTreeCount; } }
+        /// <summary>A1：占地矩形（世界 x/z 米）里的装饰植物不再画。程序树回退路径（无 Nature MegaKit）是合并网格，不处理。</summary>
+        public void ClearDecorIn(float x0, float z0, float x1, float z1) { if (_trees != null && _trees.Available) _trees.RemoveDecorIn(x0, z0, x1, z1); }
+
+        /// <summary>A1 截图选址用：矩形（世界 x/z，米）内是否立着开局摆出的树或物件（按阴影印中心，即树干位置；Core 树、装饰树、灌木）。</summary>
+        public bool AnyStampIn(float x0, float z0, float x1, float z1)
+        {
+            foreach (Vector4 st in _shadowStamps) if (st.x > x0 && st.x < x1 && st.y > z0 && st.y < z1) return true;
+            return false;
+        }
         /// <summary>015：画面上一格的边长（米）= 显示格距 displayMetersPerCell。Core 的格子大小（WorldView.CellSizeM）不变。</summary>
         public float CellSize { get { return _world == null ? 50f : _cs; } }
         /// <summary>015：显示缩放 = 显示格距 ÷ Core 格子大小（50 m 时为 1）。只用于"按格子调过的"显示量（格内槽位、中心空地、按格子调过的相机高度等）。</summary>

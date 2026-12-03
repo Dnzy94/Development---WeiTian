@@ -256,6 +256,17 @@ namespace Weitian.Unity
             _count++;
         }
 
+        /// <summary>A1：工地/建筑占地（世界 x/z 米）里的装饰植物（非 Core 树、草、花、石）不再画，避免穿进模型。Core 树不动（它们归 Core 管）。</summary>
+        public int RemoveDecorIn(float x0, float z0, float x1, float z1)
+        {
+            int n = 0;
+            foreach (Chunk c in _chunks.Values) n += c.Items.RemoveAll(t => !t.Core && t.Pos.x > x0 && t.Pos.x < x1 && t.Pos.z > z0 && t.Pos.z < z1);
+            if (n > 0) { _count -= n; _dirty = true; }
+            return n;
+        }
+
+        private bool _dirty;
+
         private long Key(float x, float z)
         {
             int cx = Mathf.FloorToInt(x / _chunkSize) + 10000, cz = Mathf.FloorToInt(z / _chunkSize) + 10000;
@@ -581,6 +592,8 @@ namespace Weitian.Unity
         /// <summary>每帧：近处的区块画实例化的真模型（视锥外的不画），远处的区块显示面片。shadows = 实时阴影是否开着。</summary>
         public void Draw(Camera cam, bool shadows)
         {
+            // shortcut: 整体重建（所有区块），工地完工才触发、一帧最多一次；区块很多时再改成只重建受影响区块
+            if (_dirty && _built) { _dirty = false; Rebuild(); }
             if (!Available || !_built || cam == null) return;
             GeometryUtility.CalculateFrustumPlanes(cam, _planes);
             Vector3 cp = cam.transform.position;

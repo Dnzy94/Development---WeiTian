@@ -37,7 +37,11 @@ namespace Weitian.Unity
         private Transform _root;
         private readonly List<GameObject> _previewQuads = new List<GameObject>();
         private readonly Dictionary<int, GameObject> _siteObjects = new Dictionary<int, GameObject>();
-        private readonly Dictionary<int, int> _siteShown = new Dictionary<int, int>();
+        private readonly Dictionary<int, long> _siteShown = new Dictionary<int, long>();
+        private GameObject _ghost;
+        private string _ghostKey;
+        private bool _forced;
+        private int _forcedX, _forcedY;
         private readonly List<Rect> _uiRects = new List<Rect>();
         private Vector2 _listScroll;
 
@@ -59,6 +63,8 @@ namespace Weitian.Unity
         public bool RoadTool { get { return _road; } }
         public ConstructionView View { get { return _view; } }
         public int ShownSites { get { return _siteObjects.Count; } }
+        /// <summary>A1 测试：某个工地当前显示用的物体（没有为 null）。</summary>
+        public GameObject SiteObject(int site) { GameObject g; return _siteObjects.TryGetValue(site, out g) ? g : null; }
 
         private void Awake()
         {
@@ -149,7 +155,8 @@ namespace Weitian.Unity
             Vector2 gui = new Vector2(mouse.x, Screen.height - mouse.y);
             bool overUi = IsOverUi(gui) || (_hud != null && _hud.IsOverUi(gui));
             int lx, ly;
-            if (!MouseLot(mouse, out lx, out ly)) { HidePreview(); return; }
+            if (_forced) { lx = _forcedX; ly = _forcedY; overUi = true; }   // 测试：固定预览位置，不接受点击
+            else if (!MouseLot(mouse, out lx, out ly)) { HidePreview(); return; }
             if (_road)
             {
                 if (!_dragging && Input.GetMouseButtonDown(0) && !overUi) { _dragging = true; _dragX = lx; _dragY = ly; }
@@ -175,6 +182,7 @@ namespace Weitian.Unity
             _hasPreview = true;
             _previewText = _view.DescribePlacement(_def, _preview);
             ShowPreview(_preview);
+            ShowGhost(_def, _preview, _rotation);
             if (Input.GetMouseButtonDown(0) && !overUi)
             {
                 if (_preview.IsValid) { _view.PlaceBuilding(_def, bx, by, _rotation); ExpectResult(); }
@@ -231,6 +239,41 @@ namespace Weitian.Unity
         private void HidePreview()
         {
             foreach (GameObject q in _previewQuads) if (q != null) q.SetActive(false);
+            if (_ghost != null) _ghost.SetActive(false);
+        }
+
+        /// <summary>A1 测试：把建筑预览固定在某个建造格（不读鼠标、不接受点击）；ClearDebugPreview 恢复。</summary>
+        public void DebugPreviewAt(int def, int lx, int ly, int rotation) { SelectBuilding(def); _rotation = rotation & 3; _forced = true; _forcedX = lx; _forcedY = ly; }
+        public void ClearDebugPreview() { _forced = false; StopPlacing(); _open = false; }
+
+        /// <summary>A1：预览时在占地上叠一个完工模型（无碰撞体），与之后建成的位置、朝向完全相同。</summary>
+        private void ShowGhost(int def, PlacementResult r, int rotation)
+        {
+            ProductionCatalog cat = ProductionCatalog.Instance;
+            GameObject prefab = cat == null ? null : cat.Get(ConstructionView.DefKey(def));
+            string key = def + "/" + rotation;
+            if (prefab == null) { if (_ghost != null) _ghost.SetActive(false); return; }
+            if (_ghost == null || _ghostKey != key)
+            {
+                if (_ghost != null) Destroy(_ghost);
+                _ghost = Place(prefab, r.X, r.Y, r.W, r.H, rotation, "Preview model");
+                _ghostKey = key;
+            }
+            _ghost.SetActive(true);
+            _ghost.transform.position = FootprintCenter(r.X, r.Y, r.W, r.H);
+        }
+
+        private Vector3 FootprintCenter(int x, int y, int w, int h) { return new Vector3((x + w * 0.5f) * Lot, 0f, (y + h * 0.5f) * Lot); }
+
+        /// <summary>A1：实例化一个生产 Prefab：原点 = 占地中心地面，朝向 = Core 的 rotation × 90°（2×3 在 rotation 1 / 3 时变成 3×2，与 Core 占地互换一致）。collider = false 时去掉碰撞体。</summary>
+        private GameObject Place(GameObject prefab, int x, int y, int w, int h, int rotation, string name, bool collider = false)
+        {
+            GameObject go = Instantiate(prefab, _root, false);
+            go.name = name + " (" + prefab.name + ")";
+            go.transform.position = FootprintCenter(x, y, w, h);
+            go.transform.rotation = Quaternion.Euler(0f, rotation * 90f, 0f);
+            if (!collider) foreach (Collider c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
+            return go;
         }
 
         private GameObject NewQuad(string name)
@@ -280,8 +323,9 @@ namespace Weitian.Unity
             {
                 int state = p.SiteState(s);
                 int progress = p.SiteProgressPermille(s);
-                int key = state * 10000 + progress;
-                int shown;
+                // 道路 / 桥的外观取决于四邻（A1）：邻格变化时也要重画
+                long key = state * 10000L + progress + (p.Parameters.Kind[p.SiteDef(s)] != BuildingKind.Building ? 100000000L * (1 + p.RoadMask(p.SiteX(s), p.SiteY(s))) : 0L);
+                long shown;
                 if (_siteShown.TryGetValue(s, out shown) && shown == key) continue;
                 _siteShown[s] = key;
                 GameObject old;
@@ -304,6 +348,8 @@ namespace Weitian.Unity
             int kind = p.Parameters.Kind[def];
             bool done = state == ConstructionState.Complete;
             Color c = DefColor(def);
+            GameObject prod = ProductionObject(p, site, def, kind, state, w, h, go.transform);
+            if (prod != null) return go;
             if (kind != BuildingKind.Building)
             {
                 float y = kind == BuildingKind.Bridge ? 0.55f : 0.08f;
@@ -328,6 +374,101 @@ namespace Weitian.Unity
             foreach (Vector2 corner in new[] { new Vector2(-1, -1), new Vector2(1, -1), new Vector2(-1, 1), new Vector2(1, 1) })
                 PlaceholderWorld.Block(PrimitiveType.Cube, go.transform, center + new Vector3(corner.x * px, 0.18f, corner.y * pz), new Vector3(0.3f, full, 0.3f), new Color(0.40f, 0.29f, 0.18f), false);
             return go;
+        }
+
+        /// <summary>
+        /// A1：有生产 Prefab 时用它显示工地 / 建筑，返回 null 时退回原来的方块显示。
+        /// 建筑：施工阶段 0 = 地基（stage1）、阶段 1 起 = 木结构与脚手架（stage2）、完工 = 建筑 Prefab；阶段与完工只读 Core（SiteStage / SiteState）。
+        /// 道路（完工后）：按 Core 的 RoadShapeAt / RoadMask 选直路、尽头、转角、T 字、十字，并转到对应方向；施工中的道路仍是浅色平板。
+        /// 桥（完工后）：沿通行方向数相邻桥格，两端用桥头件、中间用桥身件、单格用整桥件。
+        /// </summary>
+        private GameObject ProductionObject(ConstructionPlayerView p, int site, int def, int kind, int state, int w, int h, Transform parent)
+        {
+            ProductionCatalog cat = ProductionCatalog.Instance;
+            if (cat == null) return null;
+            int x = p.SiteX(site), y = p.SiteY(site), rot = p.SiteRotation(site);
+            bool done = state == ConstructionState.Complete;
+            GameObject prefab;
+            int yawSteps = rot;
+            if (kind == BuildingKind.Building)
+            {
+                ConstructionParams cp = p.Parameters;
+                string fp = cp.Width[def] + "x" + cp.Height[def];
+                prefab = done ? cat.Get(ConstructionView.DefKey(def))
+                    : cat.Get((p.SiteStage(site) == 0 ? "stage1_" : "stage2_") + fp);
+                if (prefab == null || (!done && cat.Get(ConstructionView.DefKey(def)) == null)) return null;   // 没有完工模型的建筑（A2+）整套沿用方块
+                GameObject b = Place(prefab, x, y, w, h, rot, done ? "Building" : "Construction", done);
+                _renderer.ClearDecorIn(x * Lot, y * Lot, (x + w) * Lot, (y + h) * Lot);
+                b.transform.SetParent(parent, true);
+                return b;
+            }
+            if (!done) return null;
+            int mask = p.RoadMask(x, y);
+            if (kind == BuildingKind.Bridge)
+            {
+                bool ns = (mask & 5) != 0 && (mask & 10) == 0 || (mask & 5) == 5;   // 通行方向：南北（本地 z）还是东西
+                int a = ns ? 1 : 2, b2 = ns ? 4 : 8;   // 两个方向位
+                bool bridgeA = (mask & a) != 0 && IsBridge(p, x + (ns ? 0 : 1), y + (ns ? -1 : 0));
+                bool bridgeB = (mask & b2) != 0 && IsBridge(p, x + (ns ? 0 : -1), y + (ns ? 1 : 0));
+                string k = bridgeA && bridgeB ? "bridge_mid" : bridgeA || bridgeB ? "bridge_end" : "bridge_single";
+                prefab = cat.Get(k);
+                if (prefab == null) return null;
+                // 本地 z = 通行方向；桥头件的岸侧在本地 -z（北）。东西向：转 90°。
+                yawSteps = ns ? 0 : 1;
+                if (k == "bridge_end")
+                {
+                    bool landAtMinus = ns ? !bridgeA : !bridgeB;   // 本地 -z 一侧（北 / 西）是岸
+                    if (!landAtMinus) yawSteps += 2;
+                }
+            }
+            else
+            {
+                int canon, steps;
+                RoadPrefabFor(mask, out canon, out steps);
+                prefab = cat.Get(canon == 0 ? "road_single" : canon == 1 ? "road_end" : canon == 5 ? "road_straight" : canon == 3 ? "road_corner" : canon == 7 ? "road_t" : "road_cross");
+                if (prefab == null) return null;
+                yawSteps = steps;
+            }
+            GameObject r = Place(prefab, x, y, 1, 1, 0, kind == BuildingKind.Bridge ? "Bridge" : "Road");
+            r.transform.rotation = Quaternion.Euler(0f, yawSteps * 90f, 0f);
+            r.transform.SetParent(parent, true);
+            return r;
+        }
+
+        private static bool IsBridge(ConstructionPlayerView p, int x, int y)
+        {
+            if (x < 0 || y < 0 || x >= p.LotsWide || y >= p.LotsHigh) return false;
+            return p.RoadShapeAt(x, y) == RoadShape.Bridge;
+        }
+
+        /// <summary>
+        /// 四邻位图（1 北 = -z、2 东 = +x、4 南 = +z、8 西 = -x）→ 标准形状（Prefab 的本地位图）与旋转步数。
+        /// 绕 y 转 +90°（Unity）把本地 -z 转到 -x：北 → 西 → 南 → 东，即位图每步 1→8→4→2。
+        /// </summary>
+        public static void RoadPrefabFor(int mask, out int canon, out int steps)
+        {
+            int[] shapes = { 0, 1, 5, 3, 7, 15 };
+            foreach (int c in shapes)
+            {
+                int m = c;
+                for (int s = 0; s < 4; s++)
+                {
+                    if (m == mask) { canon = c; steps = s; return; }
+                    m = RotateMask(m);
+                }
+            }
+            canon = 0; steps = 0;
+        }
+
+        /// <summary>转 +90°（Unity 绕 y）：北(1) → 西(8)、东(2) → 北(1)、南(4) → 东(2)、西(8) → 南(4)。</summary>
+        public static int RotateMask(int m)
+        {
+            int r = 0;
+            if ((m & 1) != 0) r |= 8;
+            if ((m & 2) != 0) r |= 1;
+            if ((m & 4) != 0) r |= 2;
+            if ((m & 8) != 0) r |= 4;
+            return r;
         }
 
         // ---------- 界面（IMGUI） ----------

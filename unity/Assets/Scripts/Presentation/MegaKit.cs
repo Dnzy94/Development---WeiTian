@@ -116,21 +116,28 @@ namespace Weitian.Unity
             {
                 GameObject g = Model(model);
                 if (g == null) return false;
-                Matrix4x4 place = Matrix4x4.TRS(pos, Quaternion.Euler(0f, yawDeg, 0f), Vector3.one * scale);
                 if (DebugInfo == null && g.GetComponentsInChildren<MeshFilter>(true).Length == 0) DebugInfo = "no MeshFilter in " + model + " children=" + g.transform.childCount + " skinned=" + g.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length;
+                return Add(g, Matrix4x4.TRS(pos, Quaternion.Euler(0f, yawDeg, 0f), Vector3.one * scale), null);
+            }
+
+            /// <summary>A1：放任意来源的模型（编辑器烘焙生产资产用）；matMap 把原材质名换成生产材质名，返回 null 的子网格丢弃（如 Kenney 桥自带的水面）。</summary>
+            public bool Add(GameObject g, Matrix4x4 place, System.Func<string, string> matMap)
+            {
+                if (g == null) return false;
                 foreach (MeshFilter mf in g.GetComponentsInChildren<MeshFilter>(true))
                 {
                     MeshRenderer mr = mf.GetComponent<MeshRenderer>();
                     if (mr == null || mf.sharedMesh == null) continue;
                     // FBX 的根节点带 -90° 的轴转换和 100 倍的单位换算，网格本身是厘米、Z 向上；所以要用节点到世界的完整矩阵（资源文件的根在原点）
                     Matrix4x4 own = mf.transform.localToWorldMatrix;
-                    if (DebugInfo == null) DebugInfo = model + " meshBounds=" + mf.sharedMesh.bounds.size.ToString("0.000") + " ownScale=" + own.lossyScale.ToString("0.000") + " ownEuler=" + own.rotation.eulerAngles.ToString("0") + " worldSize=" + Vector3.Scale(mf.sharedMesh.bounds.size, own.lossyScale).ToString("0.00") + " rootScale=" + g.transform.lossyScale.ToString("0.000") + " childScale=" + mf.transform.lossyScale.ToString("0.000");
+                    if (DebugInfo == null) DebugInfo = g.name + " meshBounds=" + mf.sharedMesh.bounds.size.ToString("0.000") + " ownScale=" + own.lossyScale.ToString("0.000") + " ownEuler=" + own.rotation.eulerAngles.ToString("0") + " worldSize=" + Vector3.Scale(mf.sharedMesh.bounds.size, own.lossyScale).ToString("0.00") + " rootScale=" + g.transform.lossyScale.ToString("0.000") + " childScale=" + mf.transform.lossyScale.ToString("0.000");
                     Material[] mats = mr.sharedMaterials;
                     for (int s = 0; s < mf.sharedMesh.subMeshCount; s++)
                     {
                         string mname = s < mats.Length && mats[s] != null ? mats[s].name : "MI_Plaster";
                         int cut = mname.IndexOf(" (Instance)");
                         if (cut > 0) mname = mname.Substring(0, cut);
+                        if (matMap != null) { mname = matMap(mname); if (mname == null) continue; }
                         List<CombineInstance> list;
                         if (!_by.TryGetValue(mname, out list)) { list = new List<CombineInstance>(); _by[mname] = list; _order.Add(mname); }
                         CombineInstance ci = new CombineInstance();

@@ -84,6 +84,12 @@ namespace Weitian.Unity
                 Application.Quit(0);
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-weitianCaptureA1") >= 0)
+            {
+                yield return A1Shots(host, world, cam, res);
+                Application.Quit(0);
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-weitianMeasure") >= 0)
             {
                 yield return Measure(host, world, cam, res);
@@ -507,6 +513,265 @@ namespace Weitian.Unity
             File.WriteAllText(Path.Combine(_dir, _tag + "-close-" + res + ".txt"), o.ToString());
         }
     
+        // ---------- A1 生产资产（-weitianCaptureA1）----------
+
+        private struct A1Place { public int Def, Dx, Dy, Rot; public string Name; }
+
+        /// <summary>
+        /// A1 垂直切片截图（只用于测试）：在聚落旁找一块地，用与玩家相同的命令放下 草棚 / 木屋 / 瓦屋 / 柴棚（0°）与 四座草棚（0 / 90 / 180 / 270°），
+        /// 修一组网格道路（直路、尽头、转角、T 字、十字）和一座过河的桥，然后逐日推进，按 Core 的施工阶段截：预览、地基、木结构、完工、各建筑、道路、桥、全景。
+        /// 所有放置都经 Core 合法性检查（与预览同一套）；截图不改 Core 规则。另写 a1-report.txt（每座的状态、占地、模型包围盒）。
+        /// </summary>
+        private IEnumerator A1Shots(RuntimeHost host, WorldRenderer world, TopDownCamera cam, string res)
+        {
+            ConstructionController build = GetComponent<ConstructionController>();
+            while (build.View == null) yield return null;
+            ConstructionView view = build.View;
+            Colony.Core.Construction.ConstructionPlayerView cp = view.Player;
+            StringBuilder o = new StringBuilder();
+            float lot = world.CellSize / 4f;
+            o.Append("lot ").Append(lot.ToString("0.###")).Append(" m, catalog ").Append(ProductionCatalog.Instance == null ? "missing" : ProductionCatalog.Instance.Count + " entries").Append('\n');
+            const int hut = 0, wood = 1, tile = 2, shed = 5;
+            A1Place[] places = {
+                new A1Place { Def = hut, Dx = 0, Dy = 0, Rot = 0, Name = "hut" }, new A1Place { Def = wood, Dx = 3, Dy = 0, Rot = 0, Name = "wood_house" },
+                new A1Place { Def = tile, Dx = 6, Dy = 0, Rot = 0, Name = "tile_house" }, new A1Place { Def = shed, Dx = 9, Dy = 0, Rot = 0, Name = "woodshed" },
+                new A1Place { Def = hut, Dx = 0, Dy = 9, Rot = 0, Name = "hut_r0" }, new A1Place { Def = hut, Dx = 3, Dy = 9, Rot = 1, Name = "hut_r90" },
+                new A1Place { Def = hut, Dx = 7, Dy = 9, Rot = 2, Name = "hut_r180" }, new A1Place { Def = hut, Dx = 10, Dy = 9, Rot = 3, Name = "hut_r270" },
+            };
+            int[][] roads = { new[] { -1, 3, 12, 3 }, new[] { 5, 4, 5, 6 }, new[] { 8, -1, 8, 2 }, new[] { 8, 4, 8, 7 }, new[] { 12, 4, 12, 6 } };
+            // 找地：聚落中心向外螺旋，整组放置都合法（非红）
+            int cx = world.World.CellX(world.World.CenterCell) * 4 + 2, cy = world.World.CellY(world.World.CenterCell) * 4 + 2;
+            int ax = -1, ay = -1;
+            for (int r = 6; r < 90 && ax < 0; r++)
+                for (int dy = -r; dy <= r && ax < 0; dy++)
+                    for (int dx = -r; dx <= r && ax < 0; dx++)
+                    {
+                        if (Math.Abs(dx) + Math.Abs(dy) != r) continue;
+                        int x0 = cx + dx, y0 = cy + dy;
+                        bool ok = A1Clear(world, x0 - 2, y0 - 2, x0 + 14, y0 + 13);   // 整片没有 Core 树（树不随工地移除，A1 不处理）
+                        if (ok) foreach (A1Place p in places) if (cp.CheckBuilding(p.Def, x0 + p.Dx, y0 + p.Dy, p.Rot).Status != Colony.Core.Construction.PlacementStatus.Valid) { ok = false; break; }
+                        if (ok) foreach (int[] rd in roads) if (!cp.CheckRoad(x0 + rd[0], y0 + rd[1], x0 + rd[2], y0 + rd[3]).IsValid) { ok = false; break; }
+                        if (ok) { ax = x0; ay = y0; }
+                    }
+            o.Append("anchor lot ").Append(ax).Append(',').Append(ay).Append('\n');
+            if (ax < 0) { File.WriteAllText(Path.Combine(_dir, _tag + "-a1-report.txt"), o.Append("no valid area\n").ToString()); yield break; }
+            Vector3 Center(int x, int y, int w, int h) { return new Vector3((x + w * 0.5f) * lot, 0f, (y + h * 0.5f) * lot); }
+
+            // 1 预览（固定在第一座草棚的位置）
+            build.DebugPreviewAt(hut, ax + 1, ay + 1, 0);
+            if (cam != null) cam.LookAt(Center(ax, ay, 2, 3), 28f);
+            for (int f = 0; f < 20; f++) yield return null;
+            yield return Shot(Path.Combine(_dir, "a1-01-hut-preview-" + res + ".png"));
+            build.ClearDebugPreview();
+
+            // 放置（与玩家点击确认相同的命令），腾出人手、加施工目标
+            for (int i = 0; i < 4; i++) view.ChangeBuilderTarget(+1);
+            // 木屋要木料与石料、瓦屋要砖、桥要木料：开局库存都是 0，先放采石场、黏土坑、木工坊、砖窑（A2 范围，仍是方块），走真实生产链
+            int[] supply = { 10, 11, 6, 7 };
+            foreach (int d in supply)
+            {
+                int fx = -1, fy = -1;
+                for (int r = 8; r < 120 && fx < 0; r++)
+                    for (int dy = -r; dy <= r && fx < 0; dy++)
+                        for (int dx = -r; dx <= r && fx < 0; dx++)
+                        {
+                            if (Math.Abs(dx) + Math.Abs(dy) != r) continue;
+                            int x0 = cx + dx, y0 = cy + dy;
+                            if (x0 + 5 >= ax - 3 && x0 <= ax + 16 && y0 + 5 >= ay - 3 && y0 <= ay + 15) continue;   // 不占 A1 那一片
+                            if (cp.CheckBuilding(d, x0, y0, 0).Status == Colony.Core.Construction.PlacementStatus.Valid && !A1Planned(supplyAt, x0, y0)) { fx = x0; fy = y0; }
+                        }
+                if (fx >= 0) { view.PlaceBuilding(d, fx, fy, 0); supplyAt.Add(new Vector2Int(fx, fy)); }
+                o.Append("supply ").Append(ConstructionView.DefKey(d)).Append(" at ").Append(fx).Append(',').Append(fy).Append('\n');
+            }
+            foreach (A1Place p in places) view.PlaceBuilding(p.Def, ax + p.Dx, ay + p.Dy, p.Rot);
+            foreach (int[] rd in roads) view.PlaceRoad(ax + rd[0], ay + rd[1], ax + rd[2], ay + rd[3]);
+            int b0x = -1, b0y = -1, b1x = -1;
+            for (int dist = 0; dist < 200 && b0x < 0; dist++)
+                for (int y = Math.Max(8, ay - dist); y <= Math.Min(cp.LotsHigh - 8, ay + dist) && b0x < 0; y++)
+                    for (int x = 4; x < cp.LotsWide - 12 && b0x < 0; x++)
+                    {
+                        if (Math.Abs(y - ay) != dist) continue;
+                        if (A1River(world, x, y) || !A1River(world, x + 1, y)) continue;
+                        int e = x + 1;
+                        while (e < cp.LotsWide - 4 && A1River(world, e, y)) e++;
+                        if (cp.CheckRoad(x - 1, y, e + 1, y).IsValid) { b0x = x - 1; b0y = y; b1x = e + 1; }
+                    }
+            if (b0x >= 0) view.PlaceRoad(b0x, b0y, b1x, b0y);
+            o.Append("bridge road ").Append(b0x).Append(',').Append(b0y).Append(" .. ").Append(b1x).Append('\n');
+            host.Session.StepDays(1);
+            for (int f = 0; f < 5; f++) yield return null;
+            int first = 0;
+            for (int s = 1; s <= cp.SiteCount; s++) if (cp.SiteDef(s) == hut && cp.SiteX(s) == ax && cp.SiteY(s) == ay) first = s;
+            o.Append("sites ").Append(cp.SiteCount).Append(", first hut site ").Append(first).Append(", rejected ").Append(cp.Rejected).Append('\n');
+
+            // 逐日推进，按阶段截图
+            bool shotFound = false, shotFrame = false, shotHut = false, shotRoads = false, shotBridge = false;
+            HashSet<string> shotDone = new HashSet<string>();
+            int day = 0;
+            for (; day < 1500; day++)
+            {
+                host.Session.StepDays(1);
+                if (first > 0)
+                {
+                    int st = cp.SiteState(first), stage = cp.SiteStage(first);
+                    if (!shotFound && stage == 0 && (st == Colony.Core.Construction.ConstructionState.UnderConstruction || st == Colony.Core.Construction.ConstructionState.DeliveringMaterials)) { shotFound = true; yield return A1Shot(cam, Center(ax, ay, 2, 3), 26f, "a1-02a-hut-construction-foundation", res, o, "day " + day); }
+                    if (!shotFrame && stage >= 1 && st != Colony.Core.Construction.ConstructionState.Complete) { shotFrame = true; yield return A1Shot(cam, Center(ax, ay, 2, 3), 26f, "a1-02b-hut-construction-frame", res, o, "day " + day); }
+                    if (!shotHut && st == Colony.Core.Construction.ConstructionState.Complete) { shotHut = true; yield return A1Shot(cam, Center(ax, ay, 2, 3), 26f, "a1-03-hut-completed", res, o, "day " + day); }
+                }
+                foreach (A1Place p in places)
+                {
+                    if (shotDone.Contains(p.Name)) continue;
+                    int site = A1Site(cp, p.Def, ax + p.Dx, ay + p.Dy);
+                    if (site <= 0 || cp.SiteState(site) != Colony.Core.Construction.ConstructionState.Complete) continue;
+                    shotDone.Add(p.Name);
+                    int w, h;
+                    Colony.Core.Construction.ConstructionModel.Footprint(cp.Parameters, p.Def, p.Rot, out w, out h);
+                    if (p.Name == "wood_house" || p.Name == "tile_house" || p.Name == "woodshed")
+                        yield return A1Shot(cam, Center(ax + p.Dx, ay + p.Dy, w, h), 26f, "a1-" + (p.Name == "wood_house" ? "04" : p.Name == "tile_house" ? "05" : "06") + "-" + p.Name, res, o, "day " + day);
+                }
+                if (!shotRoads && A1RoadsDone(cp, ax, ay, roads))
+                {
+                    shotRoads = true;
+                    yield return A1Shot(cam, Center(ax - 1, ay + 3, 7, 1), 22f, "a1-07-road-straight", res, o, "day " + day);
+                    yield return A1Shot(cam, Center(ax + 4, ay + 2, 5, 3), 24f, "a1-08-road-intersection", res, o, "day " + day);
+                    yield return A1Shot(cam, Center(ax + 11, ay + 2, 2, 5), 22f, "a1-08b-road-corner-end", res, o, "day " + day);
+                }
+                if (!shotBridge && b0x >= 0 && A1RoadsDone(cp, 0, 0, new[] { new[] { b0x, b0y, b1x, b0y } }))
+                {
+                    shotBridge = true;
+                    yield return A1Shot(cam, Center(b0x, b0y, b1x - b0x + 1, 1), Mathf.Max(20f, (b1x - b0x + 1) * lot * 0.7f), "a1-09-bridge", res, o, "day " + day);
+                }
+                // 瓦屋的砖链太长，不等它（有 showcase 兜底）；越晚树长得越密，挡住切片
+                if (shotHut && shotDone.Count + (shotDone.Contains("tile_house") ? 0 : 1) >= places.Length && shotRoads && (shotBridge || b0x < 0)) break;
+            }
+            o.Append("stopped at day ").Append(day).Append('\n');
+            // 瓦屋没在天数内建成时（砖链太长）：在旁边空地用放置预览摆出完成态，文件名标明 showcase，不冒充 Core 建成
+            if (!shotDone.Contains("tile_house"))
+            {
+                int tx = -1, ty = -1;
+                for (int pass = 0; pass < 2 && tx < 0; pass++)   // 先要求镜头一侧（−z）也没有装饰树，找不到再放宽
+                for (int r = 0; r < 60 && tx < 0; r++)
+                    for (int dy = -r; dy <= r && tx < 0; dy++)
+                        for (int dx = -r; dx <= r && tx < 0; dx++)
+                        {
+                            if (Math.Abs(dx) + Math.Abs(dy) != r) continue;
+                            int x0 = ax + 15 + dx, y0 = ay + dy;
+                            if (A1Clear(world, x0 - 1, y0 - 1, x0 + 3, y0 + 4) && A1NoDecor(world, x0 - 1, y0 - (pass == 0 ? 5 : 0), 4, pass == 0 ? 9 : 3) && cp.CheckBuilding(tile, x0, y0, 0).Status == Colony.Core.Construction.PlacementStatus.Valid) { tx = x0; ty = y0; }
+                        }
+                if (tx >= 0)
+                {
+                    build.DebugPreviewAt(tile, tx + 1, ty + 1, 0);
+                    yield return A1Shot(cam, Center(tx, ty, 2, 3), 26f, "a1-05-tile_house-showcase-preview", res, o, "not completed by Core within the day limit; completed prefab shown as placement preview at " + (tx - ax) + "," + (ty - ay));
+                    build.ClearDebugPreview();
+                }
+            }
+            // 旋转：四座草棚
+            yield return A1Shot(cam, Center(ax, ay + 9, 13, 3), 34f, "a1-10a-hut-rotations", res, o, "rotations");
+            for (int i = 4; i < 8; i++)
+            {
+                A1Place p = places[i];
+                int w, h;
+                Colony.Core.Construction.ConstructionModel.Footprint(cp.Parameters, p.Def, p.Rot, out w, out h);
+                yield return A1Shot(cam, Center(ax + p.Dx, ay + p.Dy, w, h), 22f, "a1-10b-" + p.Name, res, o, "rotation");
+            }
+            // 全景
+            Vector3 mid = Vector3.Lerp(Center(ax, ay, 13, 12), world.CellCenter(world.World.CenterCell), 0.35f);
+            yield return A1Shot(cam, mid, 90f, "a1-11-village-overview", res, o, "overview");
+            yield return A1Shot(cam, Center(ax, ay - 1, 13, 13), 55f, "a1-12-slice-overview", res, o, "slice");
+            // 报告：每座的状态与模型包围盒是否在占地内、是否着地
+            foreach (A1Place p in places)
+            {
+                int site = A1Site(cp, p.Def, ax + p.Dx, ay + p.Dy);
+                o.Append(p.Name).Append(": site ").Append(site);
+                if (site <= 0) { o.Append(" (not placed)\n"); continue; }
+                int w, h;
+                Colony.Core.Construction.ConstructionModel.Footprint(cp.Parameters, p.Def, p.Rot, out w, out h);
+                o.Append(", state ").Append(ConstructionView.StateName(cp.SiteState(site))).Append(", stage ").Append(cp.SiteStage(site)).Append(", rotation ").Append(p.Rot * 90).Append(", footprint ").Append(w).Append('x').Append(h)
+                 .Append(" lots = ").Append((w * lot).ToString("0.0")).Append(" x ").Append((h * lot).ToString("0.0")).Append(" m");
+                GameObject g = build.SiteObject(site);
+                if (g != null)
+                {
+                    Bounds b = new Bounds(); bool any = false; string model = "-";
+                    foreach (Renderer rr in g.GetComponentsInChildren<Renderer>()) { if (!any) { b = rr.bounds; any = true; model = rr.transform.parent.name; } else b.Encapsulate(rr.bounds); }
+                    float x0 = (ax + p.Dx) * lot, z0 = (ay + p.Dy) * lot;
+                    o.Append(", model ").Append(model).Append(", bounds ").Append(b.size.x.ToString("0.00")).Append(" x ").Append(b.size.z.ToString("0.00")).Append(" m, height ").Append(b.size.y.ToString("0.00"))
+                     .Append(", min y ").Append(b.min.y.ToString("0.000")).Append(", margin x ").Append((b.min.x - x0).ToString("0.00")).Append('/').Append((x0 + w * lot - b.max.x).ToString("0.00"))
+                     .Append(", z ").Append((b.min.z - z0).ToString("0.00")).Append('/').Append((z0 + h * lot - b.max.z).ToString("0.00"));
+                    bool inside = b.min.x >= x0 - 0.01f && b.max.x <= x0 + w * lot + 0.01f && b.min.z >= z0 - 0.01f && b.max.z <= z0 + h * lot + 0.01f;
+                    o.Append(inside ? " INSIDE" : " OUTSIDE");
+                }
+                o.Append('\n');
+            }
+            for (int s = 1; s <= cp.SiteCount; s++)
+            {
+                int d = cp.SiteDef(s);
+                if (d != cp.RoadDef && d != cp.BridgeDef) continue;
+                GameObject g = build.SiteObject(s);
+                MeshRenderer mr = g == null ? null : g.GetComponentInChildren<MeshRenderer>();
+                o.Append("road lot ").Append(cp.SiteX(s) - ax).Append(',').Append(cp.SiteY(s) - ay).Append(" shape ").Append(cp.RoadShapeAt(cp.SiteX(s), cp.SiteY(s))).Append(" mask ").Append(cp.RoadMask(cp.SiteX(s), cp.SiteY(s)))
+                 .Append(" state ").Append(ConstructionView.StateName(cp.SiteState(s))).Append(" model ").Append(mr == null ? "-" : mr.transform.parent.name + " yaw " + mr.transform.parent.eulerAngles.y.ToString("0")).Append('\n');
+            }
+            o.Append("StateHash ").Append(host.Session.StateHash().ToString("X16")).Append(" tick ").Append(host.Session.Simulation.Tick).Append('\n');
+            File.WriteAllText(Path.Combine(_dir, _tag + "-a1-report.txt"), o.ToString());
+        }
+
+        private readonly List<Vector2Int> supplyAt = new List<Vector2Int>();
+
+        private static bool A1Planned(List<Vector2Int> at, int x, int y)
+        {
+            foreach (Vector2Int v in at) if (Math.Abs(v.x - x) < 6 && Math.Abs(v.y - y) < 6) return true;
+            return false;
+        }
+
+        /// <summary>建造格矩形覆盖的 Core 格里都没有树。</summary>
+        private static bool A1Clear(WorldRenderer world, int x0, int y0, int x1, int y1)
+        {
+            for (int cy = Math.Max(0, y0 / 4); cy <= y1 / 4 && cy < world.World.Height; cy++)
+                for (int cx = Math.Max(0, x0 / 4); cx <= x1 / 4 && cx < world.World.Width; cx++)
+                    if (world.World.TreeCount(cy * world.World.Width + cx) > 0) return false;
+            return true;
+        }
+
+        /// <summary>占地矩形（建造格）内没有开局摆出的装饰树、灌木（它们不在 Core 里，不随工地移除）。</summary>
+        private static bool A1NoDecor(WorldRenderer world, int x, int y, int w, int h)
+        {
+            float lot = world.CellSize / 4f;
+            return !world.AnyStampIn(x * lot, y * lot, (x + w) * lot, (y + h) * lot);
+        }
+
+        private static bool A1River(WorldRenderer world, int lx, int ly)
+        {
+            int c = (ly / 4) * world.World.Width + lx / 4;
+            return c >= 0 && c < world.World.CellCount && world.World.TerrainClassAt(c) == Colony.Core.World.TerrainClass.River;
+        }
+
+        private static int A1Site(Colony.Core.Construction.ConstructionPlayerView cp, int def, int x, int y)
+        {
+            for (int s = 1; s <= cp.SiteCount; s++) if (cp.SiteDef(s) == def && cp.SiteX(s) == x && cp.SiteY(s) == y && cp.SiteState(s) != Colony.Core.Construction.ConstructionState.Cancelled) return s;
+            return -1;
+        }
+
+        private static bool A1RoadsDone(Colony.Core.Construction.ConstructionPlayerView cp, int ax, int ay, int[][] roads)
+        {
+            foreach (int[] rd in roads)
+                for (int x = Math.Min(rd[0], rd[2]); x <= Math.Max(rd[0], rd[2]); x++)
+                    for (int y = Math.Min(rd[1], rd[3]); y <= Math.Max(rd[1], rd[3]); y++)
+                    {
+                        int occ = cp.Occupant(ax + x, ay + y);
+                        if (occ <= 0 || cp.SiteState(occ) != Colony.Core.Construction.ConstructionState.Complete) return false;
+                    }
+            return true;
+        }
+
+        private IEnumerator A1Shot(TopDownCamera cam, Vector3 focus, float height, string name, string res, StringBuilder o, string note)
+        {
+            if (cam != null) cam.LookAt(focus, height);
+            for (int f = 0; f < 20; f++) yield return null;
+            yield return new WaitForSecondsRealtime(0.3f);
+            yield return Shot(Path.Combine(_dir, name + "-" + res + ".png"));
+            o.Append("shot ").Append(name).Append(" (").Append(note).Append(")\n");
+        }
+
         // ---------- 015 量尺寸（-weitianMeasure）----------
 
         /// <summary>

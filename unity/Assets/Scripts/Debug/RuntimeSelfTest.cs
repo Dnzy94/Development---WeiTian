@@ -898,6 +898,43 @@ namespace Weitian.Unity
             ScreenCapture.CaptureScreenshot(Path.ChangeExtension(_logPath, null) + "-c2-complete.png");
             yield return new WaitForSecondsRealtime(0.4f);
 
+            // A1：生产资产（柴棚 Prefab 在占地内、着地；道路按 Core 形状选模型；旋转表自洽）
+            yield return null;
+            GameObject shedObj = build.SiteObject(1);
+            Bounds sb = new Bounds(); bool anyR = false; string prefabName = "-";
+            if (shedObj != null)
+                foreach (Renderer rr in shedObj.GetComponentsInChildren<Renderer>()) { if (!anyR) { sb = rr.bounds; anyR = true; prefabName = rr.transform.parent.name; } else sb.Encapsulate(rr.bounds); }
+            int fw, fh;
+            Colony.Core.Construction.ConstructionModel.Footprint(cp.Parameters, shedDef, cp.SiteRotation(1), out fw, out fh);
+            float lotM = _renderer.CellSize / 4f;
+            Rect fpRect = new Rect(cp.SiteX(1) * lotM, cp.SiteY(1) * lotM, fw * lotM, fh * lotM);
+            bool inside = anyR && sb.min.x >= fpRect.xMin - 0.01f && sb.max.x <= fpRect.xMax + 0.01f && sb.min.z >= fpRect.yMin - 0.01f && sb.max.z <= fpRect.yMax + 0.01f;
+            Check("A1 completed woodshed uses the production prefab, inside its footprint and on the ground",
+                ProductionCatalog.Instance != null && prefabName.Contains("BLD_Woodshed_T1_2x3") && inside && Mathf.Abs(sb.min.y) < 0.12f && Mathf.Abs(lotM - 3.5f) < 1e-4f,
+                prefabName + " bounds x " + sb.min.x.ToString("0.00") + ".." + sb.max.x.ToString("0.00") + " z " + sb.min.z.ToString("0.00") + ".." + sb.max.z.ToString("0.00") + " minY " + sb.min.y.ToString("0.00") + "  footprint " + fpRect);
+            bool tableOk = true;
+            for (int m = 0; m < 16; m++)
+            {
+                int canon, steps;
+                ConstructionController.RoadPrefabFor(m, out canon, out steps);
+                int back = canon;
+                for (int k = 0; k < steps; k++) back = ConstructionController.RotateMask(back);
+                if (back != m) tableOk = false;
+            }
+            int roadsDone = 0, roadsRight = 0;
+            for (int s = 1; s <= cp.SiteCount; s++)
+            {
+                if (cp.SiteDef(s) != cp.RoadDef || cp.SiteState(s) != Colony.Core.Construction.ConstructionState.Complete) continue;
+                roadsDone++;
+                GameObject ro = build.SiteObject(s);
+                int shape = cp.RoadShapeAt(cp.SiteX(s), cp.SiteY(s));
+                string want = shape == Colony.Core.Construction.RoadShape.DeadEnd ? "RD_Dirt_End" : shape == Colony.Core.Construction.RoadShape.Straight ? "RD_Dirt_Straight"
+                    : shape == Colony.Core.Construction.RoadShape.Corner ? "RD_Dirt_Corner" : shape == Colony.Core.Construction.RoadShape.TJunction ? "RD_Dirt_T"
+                    : shape == Colony.Core.Construction.RoadShape.Cross ? "RD_Dirt_Cross" : "RD_Dirt_Single";
+                if (ro != null && ro.GetComponentInChildren<MeshRenderer>() != null && ro.GetComponentInChildren<MeshRenderer>().transform.parent.name.Contains(want)) roadsRight++;
+            }
+            Check("A1 road tiles follow Core road shapes (16-mask rotation table consistent)", tableOk && roadsRight == roadsDone, roadsRight + "/" + roadsDone + " completed road lots, table " + (tableOk ? "ok" : "BAD"));
+
             // 存读档：建造状态完整保留
             ulong before = Hash;
             GameSession loaded = new GameSession(ContentLocator.Find(), GameSession.DebugSeed, "normal");
